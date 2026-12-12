@@ -37,13 +37,13 @@ class TestMonitoring(unittest.TestCase):
     def test_sample(self):
         # Arrange
         mon=m.Monitor()
-        with patch.object(m,'counters',side_effect=[{'cpu':(100,80,0),'cpu0':(100,80,0)},{'cpu':(200,130,0),'cpu0':(200,130,0)}]), patch.object(m,'rapl',return_value={}), patch.object(m,'pressure',return_value=None), patch.object(siliconhelm,'meminfo',return_value={'MemTotal':100,'MemAvailable':75,'SwapTotal':0,'SwapFree':0}), patch.object(siliconhelm,'policies',return_value=[]), patch.object(siliconhelm,'sensors',side_effect=[[{'unit':'C','chip':'coretemp','label':'Package id 0','value':35}],[{'unit':'C','chip':'coretemp','label':'Package id 0','value':45}]]):
+        with patch.object(m,'counters',side_effect=[{'cpu':(100,80,0),'cpu0':(100,80,0)},{'cpu':(200,130,0),'cpu0':(200,130,0)}]), patch.object(m,'rapl',return_value={}), patch.object(m,'pressure',return_value=None), patch.object(siliconhelm,'meminfo',return_value={'MemTotal':100,'MemAvailable':75,'SwapTotal':0,'SwapFree':0}), patch.object(siliconhelm,'policies',return_value=[]), patch.object(siliconhelm,'sensors',side_effect=[[{'unit':'C','chip':'coretemp','label':'Package id 0','sensor_id':'package0/temp1','value':35}],[{'unit':'C','chip':'coretemp','label':'Package id 0','sensor_id':'package0/temp1','value':45}]]):
             # Act
             mon.sample(1); mon.sample(2)
         # Assert
         self.assertEqual(mon.cpu['cpu0']['busy_percent'],50)
         self.assertEqual(mon.ram_percent,25)
-        self.assertEqual(mon.temp_stats['coretemp / Package id 0'],(35,45,40,2))
+        self.assertEqual(mon.temp_stats['package0/temp1'],(35,45,40,2))
         mon.reset(); self.assertFalse(mon.history['cpu']); self.assertFalse(mon.temp_stats)
 
 class TestFirmware(unittest.TestCase):

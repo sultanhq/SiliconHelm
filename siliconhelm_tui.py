@@ -237,11 +237,11 @@ class UI:
         add('RAM available / total',gib(m.mem.get('MemAvailable'))+' / '+gib(m.mem.get('MemTotal')))
         if m.mem.get('SwapTotal') is not None and m.mem.get('SwapFree') is not None: add('Swap used',gib(m.mem['SwapTotal']-m.mem['SwapFree']))
         add('I/O wait',pct(cpu.get('iowait_percent')))
-        add('CPU package temperature',next((f'{v:.1f} C' for k,v in m.temps.items() if 'Package id' in k),'Unavailable'))
+        add('CPU package temperature',next((f'{d["value"]:.1f} C' for d in m.sensor_rows if d['unit']=='C' and 'Package id' in d['label']),'Unavailable'))
         add('CPU package power',', '.join(f'{k}: {v:.1f} W' for k,v in m.power.items() if v is not None) or 'Unavailable / collecting')
         for kind,v in m.psi.items(): add(kind.upper()+' pressure (10/60/300s)',' / '.join(pct(x) for x in v) if v else 'Unavailable')
         for k in sorted((k for k in m.cpu if k!='cpu'),key=lambda k:int(k[3:])):
-            v=(m.cpu[k] or {}).get('busy_percent'); policy=next((p for p in m.policies if p['policy']=='policy'+k[3:]),{}); add(k,bar(v)+pct(v)+' | '+monitor.frequency(policy.get('scaling_cur_freq')))
+            v=(m.cpu[k] or {}).get('busy_percent'); add(k,bar(v)+pct(v)+' | '+monitor.cpu_frequency(m.policies,int(k[3:])))
         add('Motherboard',self.board.get('board_name') or 'Unavailable'); add('BIOS',self.board.get('bios_version') or 'Unavailable')
         add('Firmware catalogue',self.firmware_status); add('Native metadata',self.native_status)
 
@@ -271,9 +271,13 @@ class UI:
             if not rows: add('Unavailable','No kernel CPU frequency policies')
             add('Enter','Change selected policy governor (runtime only)')
         elif t==3:
+            from collections import Counter
+            labels=Counter((d['chip'],d['label']) for d in self.monitor.sensor_rows)
             for d in self.monitor.sensor_rows:
                 k=f'{d["chip"]} / {d["label"]}'; value=f'{d["value"]:.2f} {d["unit"]}'
-                stats=self.monitor.temp_stats.get(k) if d['unit']=='C' else None
+                if labels[d['chip'],d['label']]>1:
+                    k=f'[{d["hwmon"]}/{d["channel"]}] {k}'
+                stats=self.monitor.temp_stats.get(d['sensor_id']) if d['unit']=='C' else None
                 if stats:
                     lo,hi,mean,n=stats; value+=f' | min {lo:.1f} / max {hi:.1f} / avg {mean:.1f}'
                 add(k,value,d)

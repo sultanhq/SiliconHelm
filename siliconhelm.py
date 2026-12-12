@@ -79,11 +79,25 @@ def sensors():
             except ValueError: continue
             kind = m[1]
             divisor,unit = {'temp':(1000,'C'),'fan':(1,'RPM'),'in':(1000,'V'),'power':(1000000,'W')}[kind]
-            result.append({'chip':chip,'label':read(hw/f'{kind}{m[2]}_label') or f'{kind}{m[2]}','value':value/divisor,'unit':unit})
+            # Labels are descriptive, not unique. Resolve the sysfs channel to
+            # distinguish devices even when their chip and label are identical.
+            try: sensor_id=str(path.resolve())
+            except (OSError, RuntimeError): continue
+            result.append({'chip':chip,'label':read(hw/f'{kind}{m[2]}_label') or f'{kind}{m[2]}','value':value/divisor,'unit':unit,'sensor_id':sensor_id,'hwmon':hw.name,'channel':f'{kind}{m[2]}'})
     return result
 
+def policy_cpus(path):
+    # Linux exposes whitespace-separated logical CPU IDs, not a policy ID
+    # per CPU. related_cpus also includes offline members.
+    for name in ('related_cpus','affected_cpus'):
+        raw=read(path/name)
+        if raw and re.fullmatch(r'[0-9]+(?:\s+[0-9]+)*',raw):
+            return sorted(set(map(int,raw.split())))
+    return []
+
+
 def policies():
-    return [{ 'policy':p.name, **{k:read(p/k) for k in ('scaling_driver','scaling_governor','scaling_available_governors','scaling_cur_freq','scaling_min_freq','scaling_max_freq')}} for p in sorted((SYS/'devices/system/cpu/cpufreq').glob('policy*'))]
+    return [{'policy':p.name,'cpus':policy_cpus(p), **{k:read(p/k) for k in ('scaling_driver','scaling_governor','scaling_available_governors','scaling_cur_freq','scaling_min_freq','scaling_max_freq')}} for p in sorted((SYS/'devices/system/cpu/cpufreq').glob('policy*'))]
 
 def status(interval):
     a=cpu_ticks(); time.sleep(interval); b=cpu_ticks()

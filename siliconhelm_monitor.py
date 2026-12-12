@@ -61,6 +61,13 @@ def frequency(khz):
     try: return f'{int(khz)/1000000:.2f} GHz'
     except (TypeError,ValueError):return 'Unavailable'
 
+def cpu_frequency(policies,cpu):
+    # Ambiguous or missing membership is unavailable, never inferred from
+    # the policy directory number.
+    matches=[p for p in policies if cpu in p.get('cpus',[])]
+    return frequency(matches[0].get('scaling_cur_freq')) if len(matches)==1 else 'Unavailable'
+
+
 def pressure(kind):
     raw=siliconhelm.read(siliconhelm.PROC/'pressure'/kind) or ''
     m=re.search(r'^some avg10=([\d.]+) avg60=([\d.]+) avg300=([\d.]+)',raw,re.M)
@@ -86,7 +93,7 @@ class Monitor:
         self.sensor_rows=siliconhelm.sensors()
         for s in self.sensor_rows:
             if s['unit']!='C': continue
-            key=f'{s["chip"]} / {s["label"]}'; val=s['value']; self.temps[key]=val
+            key=s['sensor_id']; val=s['value']; self.temps[key]=val
             low,high,mean,n=self.temp_stats.get(key,(val,val,0,0))
             self.temp_stats[key]=(min(low,val),max(high,val),(mean*n+val)/(n+1),n+1)
     def reset(self): self.temp_stats={}; [q.clear() for q in self.history.values()]
