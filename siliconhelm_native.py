@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Read-only native IFR metadata from an extracted HII package list.
+UEFI 2.10 chapter 33. No device reads, writes, or visibility evaluation here.
+The raw VarStoreInfo field is not automatically a byte offset (e.g. bitfields).
+"""
+import argparse
+import json
+import re
+import struct
+import uuid
+from pathlib import Path
+from collections import defaultdict
+import siliconhelm
+
+TYPES={5:'OneOf',6:'CheckBox',7:'Numeric'}
+CONDITIONS={0x0a:'SuppressIf',0x19:'GrayOutIf',0x1e:'DisableIf'}
+MAX=32*1024*1024
+
+def guid(b): return str(uuid.UUID(bytes_le=b)).upper()
+def u16(b,i): return struct.unpack_from('<H',b,i)[0]
+
+def parse(data):
+    if not data or len(data)>MAX: raise siliconhelm.SiliconHelmError('Invalid HII database size')
+    records=[]; pos=0
+    while pos<len(data):
+        if data[pos:pos+20]==bytes(20) and not any(data[pos:]): break
+        if len(data)-pos<20: raise siliconhelm.SiliconHelmError('Truncated package list')
+        package=guid(data[pos:pos+16]); length=struct.unpack_from('<I',data,pos+16)[0]
+        end=pos+length
+        if length<24 or end>len(data): raise siliconhelm.SiliconHelmError('Invalid package list length; unsupported HII layout')
+        p=pos+20
+        while p<end:
+            if end-p<4: raise siliconhelm.SiliconHelmError('Truncated package')
+            n=int.from_bytes(data[p:p+3],'little'); kind=data[p+3]
+            if n<4 or p+n>end: raise siliconhelm.SiliconHelmError('Invalid HII package length')
+            if kind==2: records.extend(forms(data[p+4:p+n],package,p+4))
+            p+=n
+        pos=end
+    if not records: raise siliconhelm.SiliconHelmError('No supported native question headers')
+    return records
+
+def forms(data,package,base):
+    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None
+    while pos<len(data):
+        if len(data)-pos<2: raise siliconhelm.SiliconHelmError('Truncated IFR opcode')
+        op=data[pos]; length=data[pos+1]&127; scoped=bool(data[pos+1]&128)
+        if length<2 or pos+length>len(data): raise siliconhelm.SiliconHelmError('Invalid IFR opcode length')
+        b=data[pos:pos+length]
+        if op==0x29:
+            if not stack: raise siliconhelm.SiliconHelmError('Unbalanced IFR scopes')
+            closed=stack.pop()
+            if closed in TYPES: active=None
+            if closed==1: form=None
+            if closed==0x0e:
+                for r in local: r['store']=stores.get(r['varstore_id'])
+                out.extend(local); local=[]; stores={}; group=None
+        else:
+            if op==0x0e:
+                if length<23 or group is not None or not scoped: raise siliconhelm.SiliconHelmError('Invalid formset')
+                group=guid(b[2:18]); stores={}; local=[]
+            elif op==1 and group:
+                if length<6 or not scoped: raise siliconhelm.SiliconHelmError('Invalid form')
+                form=u16(b,2)
+            elif op==0x24 and group and length>=23:
+                ident=u16(b,18); entry={'type':'buffer','guid':guid(b[2:18]),'size':u16(b,20),'name':b[22:].split(b'\0',1)[0].decode('ascii',errors='replace')}
+                stores[ident]=entry if ident not in stores else None
+            elif op==0x25 and group and length>=20:
+                ident=u16(b,2); entry={'type':'name/value','guid':guid(b[4:20])}; stores[ident]=entry if ident not in stores else None
+            elif op==0x26 and group and length>=27:
+                ident=u16(b,2); entry={'type':'EFI buffer','guid':guid(b[4:20]),'size':u16(b,24),'name':b[26:].split(b'\0',1)[0].decode('ascii',errors='replace')}
+                stores[ident]=entry if ident not in stores else None
+            elif op in TYPES and group and form is not None:
+                if length<13: raise siliconhelm.SiliconHelmError('Short question header')
+                active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x in stack if x in CONDITIONS], 'visibility':'not evaluated','write_allowed':False,'option_values':[]}
+                local.append(active)
+                if not scoped: active=None
+            elif op==0x09 and active is not None and length>=6:
+                # EFI_IFR_ONE_OF_OPTION: option string ID, flags, type, value.
+                typ=b[5]; size={0:1,1:2,2:4,3:8}.get(typ)
+                if size is not None and length>=6+size:
+                    active['option_values'].append([typ,int.from_bytes(b[6:6+size],'little')])
+                else:
+                    active['option_values'].append(None)
+            if scoped: stack.append(op)
+        pos+=length
+    if stack or group: raise siliconhelm.SiliconHelmError('Unclosed IFR scope')
+    return out
+
+def option_signature(row):
+    """Only compare fully decoded numeric option sequences; unknown means no evidence."""
+    values=[]
+    for option in row.get('options',[]):
+        match=re.fullmatch(r'NumSize(8|16|32|64)\((\d+)\)',option.get('raw') or '')
+        if not match: return None
+        width,value=map(int,match.groups())
+        values.append([{8:0,16:1,32:2,64:3}[width],value])
+    return values or None
+
+
+def attach_candidates(text_forms, native):
+    """Conservative display hints; never assign write identities.
+
+    Reject entire form-set sequence mismatches; reject individual conflicting
+    option encodings. Matching encodings are corroboration, not proof.
+    """
+    a=defaultdict(list); b=defaultdict(list)
+    for r in text_forms:
+        r.pop('native_candidate',None); r.pop('native_match',None)
+        a[(r['package'].upper(),r['guid'].upper())].append(r)
+    for r in native: b[(r['package'].upper(),r['guid'].upper())].append(r)
+    count=0
+    for key, rows in a.items():
+        candidates=b[key]
+        if len(rows)!=len(candidates) or [r['kind'] for r in rows]!=[r['kind'] for r in candidates]: continue
+        for r,c in zip(rows,candidates):
+            expected=option_signature(r); observed=c.get('option_values')
+            comparable=bool(expected and observed and None not in observed)
+            if comparable and expected!=observed:
+                r['native_match']='option encoding conflict; candidate withheld'
+                continue
+            r['native_candidate']={**c,'write_allowed':False}
+            r['native_match']='sequence + option encoding' if comparable else 'sequence only'
+            count+=1
+    return count
+
+
+def read_file(path):
+    p=Path(path)
+    if not p.is_file() or p.stat().st_size>MAX: raise siliconhelm.SiliconHelmError('Expected bounded HII database file')
+    return parse(p.read_bytes())
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Read native metadata from a previously extracted HII binary; no hardware writes')
+    parser.add_argument('hiidb'); args=parser.parse_args(argv)
+    try: print(json.dumps(read_file(args.hiidb),indent=2))
+    except (siliconhelm.SiliconHelmError,OSError,ValueError) as exc:
+        parser.exit(1,f'Native IFR: {exc}\n')
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())

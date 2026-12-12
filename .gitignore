@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.cargo/
+.rustup/
+*.zip
+*.bin
+*.efi
+*.rom
+bios-backup/
+amsice/
+amisce/
+snapshot-*/
+uefi-questions*.json
+uefi-forms*.txt
+native-metadata*.json
