@@ -75,7 +75,7 @@ def annotate(rows, forms):
 def detail(f):
     lines=[f"Form set: {f['formset']} / form #{f['form']}",f"Form set GUID: {f['guid']}",f"Source line: {f['line']} (snapshot only)",f"Subtitle: {f['subtitle'] or '(none)'}",f"Type: {f['kind']}",f"Raw stored answer: {f['raw_answer']}",f"Numeric range: {f['range']}",'Firmware help:',f['help'],'','IFR options (may be hidden or inapplicable):']
     if 'native_candidate' in f:
-        n=f['native_candidate']; lines.extend(['',f"Native header candidate ({f.get('native_match','sequence only')}, NOT a write identity):",f"Form ID {n['form_id']} | Question ID {n['question_id']} | Store ID {n['varstore_id']}",f"VarStoreInfo raw: {n['varstore_info_raw']} | flags {n['flags']} | binary offset {n['binary_offset']}",f"Store: {n['store']}",f"Conditional scopes: {n['conditional_scopes']} (not evaluated)",''])
+        n=f['native_candidate']; lines.extend(['',f"Native header candidate ({f.get('native_match','sequence only')}, NOT a write identity):",f"Form ID {n['form_id']} | Question ID {n['question_id']} | Store ID {n['varstore_id']}",f"VarStoreInfo raw: {n['varstore_info_raw']} | flags {n['flags']} | binary offset {n['binary_offset']}",f"Store: {n['store']}",f"Conditional scopes: {n['conditional_scopes']}",f"Condition assessment: {n.get('visibility','unknown')} (candidate only)",f"Condition results: {n.get('conditions',[])}",''])
     elif 'native_match' in f:
         lines.extend(['',f"Native metadata: {f['native_match']}"])
     lines.extend(f"{o['label']} = {o['raw']}" for o in f['options'])

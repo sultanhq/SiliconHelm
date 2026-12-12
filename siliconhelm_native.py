@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only native IFR metadata from an extracted HII package list.
-UEFI 2.10 chapter 33. No device reads, writes, or visibility evaluation here.
+UEFI 2.10 chapter 33. No device reads or writes. Only literal conditions are evaluated.
 The raw VarStoreInfo field is not automatically a byte offset (e.g. bitfields).
 """
 import argparse
@@ -37,7 +37,28 @@ def parse(data):
             p+=n
         pos=end
     if not records: raise siliconhelm.SiliconHelmError('No supported native question headers')
+    counts=defaultdict(int)
+    for r in records: counts[(r['package'],r['guid'],r['question_id'])]+=1
+    for r in records:
+        r['identity_unique']=bool(r['question_id']) and counts[(r['package'],r['guid'],r['question_id'])]==1
     return records
+
+
+def literal_condition(data, offset):
+    # UEFI IFR single-opcode expressions have no scope. Only TRUE/FALSE
+    # followed by a known statement boundary is supported; everything else
+    # (including compound expressions and question references) is unknown.
+    if offset+4>len(data) or data[offset+1]!=2 or data[offset] not in (0x46,0x47): return None
+    if data[offset+2] not in (1,2,3,5,6,7,0x0a,0x19,0x1e,0x29): return None
+    return data[offset]==0x46
+
+
+def condition_status(conditions):
+    if any(c['kind']=='SuppressIf' and c['result'] is True for c in conditions): return 'literal suppression candidate'
+    if any(c['kind'] in ('GrayOutIf','DisableIf') and c['result'] is True for c in conditions): return 'literal disabled candidate'
+    if any(c['result'] is None for c in conditions): return 'unknown conditions'
+    return 'no active supported literal condition'
+
 
 def forms(data,package,base):
     pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None
@@ -48,7 +69,7 @@ def forms(data,package,base):
         b=data[pos:pos+length]
         if op==0x29:
             if not stack: raise siliconhelm.SiliconHelmError('Unbalanced IFR scopes')
-            closed=stack.pop()
+            closed,_=stack.pop()
             if closed in TYPES: active=None
             if closed==1: form=None
             if closed==0x0e:
@@ -71,7 +92,7 @@ def forms(data,package,base):
                 stores[ident]=entry if ident not in stores else None
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
-                active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x in stack if x in CONDITIONS], 'visibility':'not evaluated','write_allowed':False,'option_values':[]}
+                active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
                 local.append(active)
                 if not scoped: active=None
             elif op==0x09 and active is not None and length>=6:
@@ -81,7 +102,7 @@ def forms(data,package,base):
                     active['option_values'].append([typ,int.from_bytes(b[6:6+size],'little')])
                 else:
                     active['option_values'].append(None)
-            if scoped: stack.append(op)
+            if scoped: stack.append((op,literal_condition(data,pos+length) if op in CONDITIONS else None))
         pos+=length
     if stack or group: raise siliconhelm.SiliconHelmError('Unclosed IFR scope')
     return out
@@ -113,6 +134,9 @@ def attach_candidates(text_forms, native):
         candidates=b[key]
         if len(rows)!=len(candidates) or [r['kind'] for r in rows]!=[r['kind'] for r in candidates]: continue
         for r,c in zip(rows,candidates):
+            if not c.get('identity_unique',True):
+                r['native_match']='duplicate or zero question ID; candidate withheld'
+                continue
             expected=option_signature(r); observed=c.get('option_values')
             comparable=bool(expected and observed and None not in observed)
             if comparable and expected!=observed:
