@@ -108,18 +108,7 @@ def status(item):
 
 def hardware_context(board, cpuinfo, dimms):
     # Deliberately limited verified profile; do not extrapolate by generation.
-    models=set(re.findall(r'^model name\s*:\s*(.+)
-    variants = item['variants']
-    values = list(dict.fromkeys(row['question']['answer'] for row in variants))
-    value = values[0] if len(values) == 1 else 'Mixed stored values'
-    suffix = f' | {len(variants)} variants' if len(variants) > 1 else ''
-    return value + suffix + ' | unverified'
-
-
-def variant_label(row):
-    q = row['question']
-    return f"#{row['row']} {q['name'].strip()} | {q['answer']} | {len(q['options'])} options"
-,cpuinfo or '',re.M))
+    models=set(re.findall(r'^model name[ \t]*:[ \t]*(.+)$',cpuinfo or '',re.M))
     known=bool(models) and all(re.fullmatch(r'Intel\(R\) Core\(TM\) i3-10100 CPU @ [0-9.]+GHz',m.strip()) for m in models)
     platform=known and (board.get('board_name') or '').strip() in ('H410M-A PRO (MS-7C89)','H410M-A PRO','MS-7C89') and 'micro-star' in (board.get('board_vendor') or '').casefold()
     speeds={d.get('Configured Memory Speed') for d in dimms}

@@ -65,6 +65,7 @@ def annotate(rows, filtered, records, enhanced=False):
         native[native_identity(r)].append(r)
     for row in rows:
         row['evidence_state']='unknown'
+        row['extended_backend']=enhanced
         row.pop('filtered_options',None)
         row.pop('direct_native',None)
         q=row['question']

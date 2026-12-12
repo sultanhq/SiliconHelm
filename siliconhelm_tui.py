@@ -559,6 +559,8 @@ class UI:
                 self.proposals[d['row']]=plan; self.notice='Numeric proposal staged; no firmware write'
             return
         opts=d.get('filtered_options',q['options'])
+        if d.get('extended_backend') and 'filtered_options' not in d:
+            raise siliconhelm.SiliconHelmError('No corroborated filtered options; inspect this variant instead')
         if len(opts)<2: raise siliconhelm.SiliconHelmError('No alternative supported enum option; press i for details')
         label=next((name for group in settings.GROUPS.values() for name,pattern in group if re.fullmatch(pattern,' '.join(q['name'].split()).casefold())),q['name'])
         labels=[o+(' | '+settings.option_note(label,o,self.hardware) if settings.option_note(label,o,self.hardware) else '') for o in opts]
