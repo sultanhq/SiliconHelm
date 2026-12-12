@@ -103,7 +103,7 @@ def status(item):
     if len(variants)>1:
         return f'{len(variants)} variants'
     state=variants[0].get('evidence_state','unknown')
-    return '' if state=='unknown' else state
+    return {'unknown':'','selectable candidate':'Candidate'}.get(state,state)
 
 
 def hardware_context(board, cpuinfo, dimms):

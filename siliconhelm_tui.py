@@ -202,7 +202,11 @@ class UI:
                     except (siliconhelm.SiliconHelmError,OSError): dimms=[]
                     hardware=settings.hardware_context(self.board,siliconhelm.read(siliconhelm.PROC/'cpuinfo'),dimms)
                 rows=parse_hii(q) if q is not None else []
-                forms=ifr.parse_forms(f) if f is not None else []
+                forms=[]
+                if f is not None:
+                    try: forms=ifr.parse_forms(f)
+                    except (siliconhelm.SiliconHelmError,ValueError) as exc:
+                        warning=(warning or '')+' | IFR text parsing unavailable: '+str(exc)
                 native_status='Native metadata unavailable'
                 try:
                     if self.hiidb: records=native.read_file(self.hiidb)
@@ -221,7 +225,7 @@ class UI:
                 if filtered is not None:
                     try: selected=parse_hii(filtered)
                     except siliconhelm.SiliconHelmError: warning=(warning or '')+' | Filtered response invalid'
-                evidence.annotate(rows,selected,records,enhanced=bool(selected) and not self.offline)
+                evidence.annotate(rows,selected,records,enhanced=filtered is not None and not self.offline)
                 self.jobs.put((q,f,rows,forms,warning,native_status,hardware))
             except Exception as exc: self.jobs.put(exc)
         threading.Thread(target=worker,daemon=True).start()
@@ -382,7 +386,7 @@ class UI:
         name_width=min(40,max(20,(right-2)//2))
         value_width=max(8,right-name_width-16)
         self.put(5,1,'Setting',self.attr('heading'))
-        self.put(5,1+name_width,'Stored / pending',self.attr('heading'))
+        self.put(5,1+name_width,'Stored / pending'[:value_width-1],self.attr('heading'))
         if right-name_width-value_width>=12:
             self.put(5,1+name_width+value_width,'Status',self.attr('heading'))
         for i,(name,value,data) in enumerate(self.rows[self.offset:self.offset+height],self.offset):
@@ -548,8 +552,11 @@ class UI:
         q=d['question']
         if d.get('evidence_state') in evidence.BLOCKED:
             raise siliconhelm.SiliconHelmError('Backend reports this setting as '+d['evidence_state'])
-        if 'CALLBACK' in (q.get('flags') or []):
-            raise siliconhelm.SiliconHelmError('Firmware callback cannot be evaluated safely')
+        flags=q.get('flags',[])
+        if not isinstance(flags,list) or any(not isinstance(flag,str) for flag in flags):
+            raise siliconhelm.SiliconHelmError('Unrecognised firmware flags; inspect only')
+        if 'CALLBACK' in flags or 'READ_ONLY' in flags:
+            raise siliconhelm.SiliconHelmError('Firmware callback or read-only question; inspect only')
         bounds=evidence.numeric_bounds(d)
         if bounds is not None:
             self.detail('NUMERIC PREVIEW ONLY - '+q['name'],['Stored: '+q['answer'],f"Range {bounds['min']}..{bounds['max']} / step {bounds['step']}",'Enter a decimal value; blank cancels.'])
@@ -561,9 +568,9 @@ class UI:
         opts=d.get('filtered_options',q['options'])
         if d.get('extended_backend') and 'filtered_options' not in d:
             raise siliconhelm.SiliconHelmError('No corroborated filtered options; inspect this variant instead')
-        if len(opts)<2: raise siliconhelm.SiliconHelmError('No alternative supported enum option; press i for details')
+        if len(opts)<2 or len(set(opts))!=len(opts): raise siliconhelm.SiliconHelmError('No unambiguous alternative enum option; press i for details')
         label=next((name for group in settings.GROUPS.values() for name,pattern in group if re.fullmatch(pattern,' '.join(q['name'].split()).casefold())),q['name'])
-        labels=[o+(' | '+settings.option_note(label,o,self.hardware) if settings.option_note(label,o,self.hardware) else '') for o in opts]
+        labels=[f'{i+1}: '+o+(' | '+settings.option_note(label,o,self.hardware) if settings.option_note(label,o,self.hardware) else '') for i,o in enumerate(opts)]
         current=labels[opts.index(q['answer'])] if q['answer'] in opts else None
         choice=self.choose('PREVIEW ONLY - '+q['name'],labels,current,'Stored: '+q['answer']+' | applicability unverified')
         if choice is not None:

@@ -35,7 +35,9 @@ Run `sudo siliconhelm` only when you need privileged hardware discovery or suppo
 | --- | --- |
 | 1–9 | Overview, Memory, CPU/Power, Sensors, BIOS (fwupd), AMI, Backends, Settings, IFR |
 | Arrows / PgUp / PgDn | Navigate |
-| Enter | Inspect selected item |
+| Enter | Open category / preview Settings value; inspect in other tabs |
+| i | Inspect simplified Settings value and evidence |
+| u | Toggle advanced visibility in simplified Settings |
 | / | Filter |
 | a | Toggle simplified Settings and raw HII catalogue (tab 8) |
 | c | Cycle HII categories in raw mode |
@@ -93,7 +95,7 @@ Press **8** for the simplified catalogue. Choose a group with the arrow keys and
 - Boot and security: boot mode, fast boot, Secure Boot.
 - Storage and platform: storage mode, virtualization, IOMMU, power recovery, Wake on LAN.
 
-Only curated labels found in the current catalogue appear. Select a setting and press **Enter** or **p** to stage a preview; press **i** to inspect details. Multiple records are grouped under one entry, but you must explicitly choose the underlying catalogue variant. Mixed answers are reported as mixed, never resolved automatically. Numeric previews require supported native range and identity evidence. Reported values are not necessarily effective runtime values; tab 3 shows kernel-reported power limits.
+Only curated labels found in the current catalogue appear. Select a setting and press **Enter** or **p** to stage a preview; press **i** to inspect details. Multiple records are grouped under one entry. Explicitly choose a variant unless the backend uniquely identifies a selectable candidate and every other variant is explicitly blocked. Mixed answers are reported as mixed, never resolved automatically. Numeric previews require supported native range and identity evidence. Reported values are not necessarily effective runtime values; tab 3 shows kernel-reported power limits.
 
 Press Esc or select the back row to return to the categories. **a** switches between simplified settings and the complete raw catalogue, where **c** cycles filters. The existing **v**, **x**, **f**, **b** and **r** actions still work in the relevant tabs. All HII previews remain non-writable. Unrecognised vendor labels remain available in the raw catalogue; the simplified view is not a reconstruction of the physical BIOS's visibility rules.
 
@@ -121,7 +123,7 @@ Diagnostic snapshots live under `/var/lib/siliconhelm/snapshot-*` with private p
 
 ## Testing and release status
 
-Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.4 native condition and identity checks need testing against real HII binaries.
+Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.4 numeric range and extended backend identity checks need testing against real HII binaries.
 
 ## Real HII binary acceptance test (read-only)
 

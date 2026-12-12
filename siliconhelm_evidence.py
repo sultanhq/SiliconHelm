@@ -78,7 +78,11 @@ def annotate(rows, filtered, records, enhanced=False):
             continue
         state=reported_state(q)
         if state in BLOCKED:
-            row['evidence_state']=state
+            # A conflicting or duplicate default observation invalidates the
+            # state assessment. Suppression is not inferred from absence.
+            if default_counts[key]==0 or (default_counts[key]==1 and
+                all(q.get(k)==defaults[key].get(k) for k in ('name','help','answer','flags'))):
+                row['evidence_state']=state
             continue
         if default_counts[key]!=1:
             continue

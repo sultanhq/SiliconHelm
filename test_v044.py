@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+import curses
 import unittest
 from unittest.mock import Mock, patch
 
@@ -141,3 +142,45 @@ class BackendTests(unittest.TestCase):
         checked.reset_mock();checked.side_effect=['--include','raw',siliconhelm.SiliconHelmError('failed'),'forms']
         raw,forms,note,filtered=f.collect_enhanced()
         self.assertEqual((raw,forms,filtered),('raw','forms',None))
+
+
+class DisplayAndFallbackTests(unittest.TestCase):
+    def test_conflicting_suppression_is_not_hidden(self):
+        # Arrange
+        raw=rows(q(answer='Auto <suppressed>'))
+        default=rows(q())
+        # Act
+        e.annotate(raw,default,[],enhanced=True)
+        # Assert
+        self.assertEqual(raw[0]['evidence_state'],'unknown')
+        self.assertEqual(len(s.visible_catalogue(raw)['Memory configuration']),1)
+
+    def test_extended_without_filtered_options_refuses_preview(self):
+        # Arrange
+        raw=rows(q())
+        e.annotate(raw,[],[],enhanced=True)
+        ui=tui.UI.__new__(tui.UI);ui.loading=False;ui.choose=Mock()
+        # Act / Assert
+        with self.assertRaises(siliconhelm.SiliconHelmError):
+            ui.preview_question(raw[0])
+        ui.choose.assert_not_called()
+
+    def test_responsive_display_and_pending_panel(self):
+        # Arrange
+        ui=tui.UI.__new__(tui.UI);ui.put=Mock();ui.colors={};ui.index=ui.offset=0
+        ui.offline=True;ui.hardware={};ui.monitor=Mock()
+        ui.notice='';ui.firmware_status='Loaded';ui.proposals={1:{'proposed':'2400'}}
+        item=s.catalogue(rows(q()))['Memory configuration'][0]
+        ui.rows=[('DRAM frequency','Auto',{'settings_item':item})]
+        # Act
+        ui.draw_settings(24,126)
+        wide=ui.put.call_args_list[:]
+        ui.put.reset_mock()
+        ui.draw_settings(12,55)
+        narrow=ui.put.call_args_list[:]
+        # Assert
+        self.assertTrue(any('CONTEXT / HELP' in c.args[2] for c in wide))
+        self.assertTrue(any('Pending: 2400' in c.args[2] for c in wide))
+        self.assertFalse(any('CONTEXT / HELP' in c.args[2] for c in narrow))
+        for calls,h,w in ((wide,24,126),(narrow,12,55)):
+            self.assertTrue(all(0<=c.args[0]<h and 0<=c.args[1]<w-1 for c in calls))
