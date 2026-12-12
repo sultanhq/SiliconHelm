@@ -44,7 +44,7 @@ class SettingsTests(unittest.TestCase):
         # Arrange
         rows=tui.parse_hii(json.dumps([question('DRAM Frequency'),question('DRAM Frequency','2400')]))
         ui=tui.UI.__new__(tui.UI); ui.settings_group=None; ui.query=''; ui.index=ui.offset=0
-        ui.choose=Mock(return_value=settings.variant_label(rows[1])); ui.preview_question=Mock()
+        ui.choose=Mock(return_value=settings.variant_label(rows[1])+' | unknown'); ui.preview_question=Mock()
         # Act
         ui.settings_action({'settings_group':'Memory configuration'})
         item=settings.catalogue(rows)['Memory configuration'][0]

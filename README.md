@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.3 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.4 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -49,6 +49,39 @@ Run `sudo siliconhelm` only when you need privileged hardware discovery or suppo
 
 The main dashboard samples approximately every second. Modal screens and synchronous backend calls can pause monitoring. The 60-sample history is in memory only.
 
+## v0.4.4 evidence-aware configuration preview
+
+The settings browser now uses Enter for preview selection, i for inspection,
+u to show advanced settings and a to access the backend's raw catalogue.
+Wide terminals display a contextual help panel with stored, pending and
+available effective values. Narrow terminals retain a compact table.
+
+The extended LinuxBoot adapter probes `hii list-questions --help` and, when
+`--include` is advertised, compares the default JSON with a separate
+`--include grayed-out,suppressed,disabled` read. Only unique GUID/question-ID
+matches with agreeing name, help, flags and answer qualify for filtered
+option evidence. Reads are not atomic. Legacy backends and offline exports
+retain unknown applicability. Suppressed rows are omitted from the curated
+menu when the backend explicitly reports that state; raw/advanced views
+remain accessible. Unknown variants are not silently resolved. Numeric
+previews require a unique native match and a supported unsigned decimal
+range; signed/vendor encodings and unavailable values remain inspection-only.
+No HII/fan writes have been introduced.
+
+Hardware awareness is intentionally limited: exact Intel Core i3-10100
+and MSI H410M-A PRO identification permits published capability annotations.
+Memory speed comes from DMI and power limits from Linux RAPL; these are
+reported values, not guarantees of firmware applicability or stability.
+The 2667 spelling is treated as the nominal 2666 MT/s bin.
+
+Reference backend contract: [LinuxBoot revision 2c844928](https://github.com/linuxboot/uefisettings/tree/2c8449282bc07207b507a07b946e9746243fa103),
+[Question schema](https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/thrift/uefisettings_backend.thrift),
+[UEFI HII specification](https://uefi.org/specs/UEFI/2.10/33_Human_Interface_Infrastructure.html),
+[Intel i3-10100 specifications](https://www.intel.com/content/www/us/en/products/sku/199283/intel-core-i310100-processor-6m-cache-up-to-4-30-ghz/specifications.html)
+and [MSI H410M-A PRO specifications](https://www.msi.com/Motherboard/H410M-A-PRO/Specification).
+The external backend is not bundled or installed automatically.
+QEMU/OVMF integration and real upgraded-backend validation remain outstanding.
+
 ## BIOS-style Settings browser
 
 Press **8** for the simplified catalogue. Choose a group with the arrow keys and Enter:
@@ -60,7 +93,7 @@ Press **8** for the simplified catalogue. Choose a group with the arrow keys and
 - Boot and security: boot mode, fast boot, Secure Boot.
 - Storage and platform: storage mode, virtualization, IOMMU, power recovery, Wake on LAN.
 
-Only curated labels found in the current catalogue appear. Select a setting and press Enter to inspect the stored answer, help and options; press **p** to stage an enumerated preview. Multiple records are grouped under one entry, but you must explicitly choose the underlying catalogue variant. Mixed answers are reported as mixed, never resolved automatically. Numeric fields remain inspection-only in this browser. Reported values are not necessarily effective runtime values; tab 3 shows kernel-reported power limits.
+Only curated labels found in the current catalogue appear. Select a setting and press **Enter** or **p** to stage a preview; press **i** to inspect details. Multiple records are grouped under one entry, but you must explicitly choose the underlying catalogue variant. Mixed answers are reported as mixed, never resolved automatically. Numeric previews require supported native range and identity evidence. Reported values are not necessarily effective runtime values; tab 3 shows kernel-reported power limits.
 
 Press Esc or select the back row to return to the categories. **a** switches between simplified settings and the complete raw catalogue, where **c** cycles filters. The existing **v**, **x**, **f**, **b** and **r** actions still work in the relevant tabs. All HII previews remain non-writable. Unrecognised vendor labels remain available in the raw catalogue; the simplified view is not a reconstruction of the physical BIOS's visibility rules.
 
@@ -82,13 +115,13 @@ The snapshots may not reflect the running system. Explicit offline snapshot mode
 
 ## Firmware safety and limitations
 
-HII and fan previews cannot be applied. Native metadata is experimental: question IDs, raw storage fields and conditional scopes are not proof of identity, writability or applicability. Only standalone literal TRUE/FALSE conditions are evaluated experimentally. Other expressions remain unknown, and neither a literal assessment nor the absence of a supported active condition proves applicability. Vendor-specific bitfields and hidden options may not be understood. No raw EFI writes, AMI import, fan hardware writes, BIOS flashing, automatic reboot or recovery automation are implemented. The supported fwupd enumeration-write path and runtime governor controls require explicit actions; firmware changes require tested physical or out-of-band recovery. Review all settings and platform compatibility before proceeding.
+HII and fan previews cannot be applied. Native metadata is experimental: question IDs, raw storage fields and conditional scopes are not proof of identity, writability or applicability. The internal parser evaluates only standalone literal TRUE/FALSE conditions experimentally; compatible external backends can supply additional evidence. Other expressions remain unknown, and neither a literal assessment nor the absence of a supported active condition proves applicability. Vendor-specific bitfields and hidden options may not be understood. No raw EFI writes, AMI import, fan hardware writes, BIOS flashing, automatic reboot or recovery automation are implemented. The supported fwupd enumeration-write path and runtime governor controls require explicit actions; firmware changes require tested physical or out-of-band recovery. Review all settings and platform compatibility before proceeding.
 
 Diagnostic snapshots live under `/var/lib/siliconhelm/snapshot-*` with private permissions. They are **not restorable NVRAM backups** and must never be imported as such. Firmware exports may contain private machine data: do not publish them.
 
 ## Testing and release status
 
-Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.3 native condition and identity checks need testing against real HII binaries.
+Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.4 native condition and identity checks need testing against real HII binaries.
 
 ## Real HII binary acceptance test (read-only)
 

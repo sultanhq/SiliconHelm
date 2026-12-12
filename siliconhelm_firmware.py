@@ -8,6 +8,7 @@ import tempfile
 import hashlib
 from datetime import datetime, timezone
 import siliconhelm
+import siliconhelm_evidence as evidence
 
 
 def trusted_backend():
@@ -27,6 +28,43 @@ def collect():
     try: forms=siliconhelm.checked(str(p),'hii','show-ifr',timeout=120)
     except siliconhelm.SiliconHelmError as exc: warning=str(exc)
     return questions,forms,warning
+
+
+def collect_enhanced():
+    """Fixed read commands only. An older backend keeps its existing behavior."""
+    p=trusted_backend()
+    notes=[]
+    filtered=None
+    try:
+        help_text=siliconhelm.checked(str(p),'hii','list-questions','--help',timeout=15)
+    except siliconhelm.SiliconHelmError:
+        help_text=''
+    questions=siliconhelm.checked(str(p),'hii','list-questions','--json',timeout=120)
+    if '--include' in help_text:
+        try:
+            inclusive=siliconhelm.checked(str(p),'hii','list-questions','--json','--include',evidence.INCLUDE,timeout=120)
+            filtered,questions=questions,inclusive
+            notes.append('Extended backend; inclusive and filtered reads')
+        except siliconhelm.SiliconHelmError:
+            notes.append('Inclusive read failed; applicability unknown')
+    else:
+        notes.append('Legacy backend; applicability unknown')
+    forms=None
+    try:
+        forms=siliconhelm.checked(str(p),'hii','show-ifr',timeout=120)
+    except siliconhelm.SiliconHelmError as exc:
+        notes.append('IFR unavailable: '+str(exc))
+    return questions,forms,' | '.join(notes),filtered
+
+
+def numeric_proposal(row,wanted,digest):
+    if not digest:
+        raise siliconhelm.SiliconHelmError('Missing snapshot digest')
+    wanted=evidence.validate_number(row,wanted)
+    q=row['question']
+    return {'snapshot_sha256':digest,'row':row['row'],'name':q['name'],
+            'stored':q['answer'],'proposed':wanted,'kind':'numeric preview',
+            'candidate_lines':[],'applicability':'unverified','write_allowed':False}
 
 
 def fingerprint(raw): return hashlib.sha256(raw.encode('utf-8')).hexdigest()
