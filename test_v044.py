@@ -216,6 +216,22 @@ class AnnotationAndSimulationTests(unittest.TestCase):
         ui.preview_question.assert_not_called()
         self.assertIn('2400',ui.detail.call_args.args[1])
         self.assertNotIn('3200',ui.detail.call_args.args[1])
+        lines=ui.detail.call_args.args[1]
+        self.assertIn('Stored: Auto',lines)
+        self.assertIn('Options: 2 filtered options / 3 catalogue options',lines)
+        self.assertEqual(sum('SystemAccess' in line for line in lines),1)
+
+    def test_simulation_inspection_retains_provenance(self):
+        # Arrange
+        raw=rows(q(flags=['CALLBACK']))
+        e.annotate(raw,raw,[],enhanced=True)
+        ui=tui.UI.__new__(tui.UI);ui.access_level='administrator'
+        ui.detail=Mock();ui.preview_question=Mock()
+        # Act
+        ui.settings_action({'settings_item':s.catalogue(raw)['Memory configuration'][0]},preview=True)
+        # Assert
+        self.assertIn('SIMULATION: assumed administrator access; inspection only',ui.detail.call_args.args[1])
+        ui.preview_question.assert_not_called()
 
     @patch('siliconhelm_firmware.trusted_backend',return_value='/trusted/uefisettings')
     @patch('siliconhelm.checked')

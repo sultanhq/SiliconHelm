@@ -553,12 +553,18 @@ class UI:
             n=row.get('direct_native',{})
             opts=row.get('inspection_options',row.get('filtered_options',q['options']))
             heading='Options (filtered backend observation; not write authorization):' if 'inspection_options' in row or 'filtered_options' in row else 'Options (unfiltered catalogue):'
-            self.detail(item['label'],[settings.variant_label(row),str(q.get('help','')),
+            stored,annotation=evidence.answer_parts(row)
+            filtered='inspection_options' in row or 'filtered_options' in row
+            count=f'{len(opts)} filtered options / {len(q["options"])} catalogue options' if filtered else f'{len(opts)} catalogue options'
+            level=getattr(self,'access_level',None)
+            provenance=['SIMULATION: assumed '+level+' access; inspection only'] if level else []
+            diagnostics=['','Condition: '+annotation] if annotation else []
+            self.detail(item['label'],provenance+[f'#{row["row"]} {q["name"].strip()}', 'Stored: '+stored, 'Options: '+count,str(q.get('help','')),
                 'Backend state: '+row.get('evidence_state','unknown'),
                 'Native identity: '+str((n.get('guid'),n.get('question_id'))) if n else 'Native identity unverified',
                 'Effective: '+settings.effective(item['label'],getattr(self,'hardware',{}),{} if getattr(self,'offline',True) else self.monitor.packages),
                 'Flags: '+', '.join(str(flag) for flag in flags) if isinstance(flags,list) else 'Flags: unknown',
-                '','Raw answer: '+q['answer'],'',heading,*opts,'',
+                *diagnostics,'',heading,*opts,'',
                 'Inspection only; no change can be staged.' if inspect_only else 'All firmware proposals are preview-only.'])
             return
         self.preview_question(row)
