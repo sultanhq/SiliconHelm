@@ -18,6 +18,7 @@ import threading
 import queue
 import siliconhelm_controls as controls
 import siliconhelm_native as native
+import siliconhelm_settings as settings
 
 
 def ami_export(binary):
@@ -144,11 +145,12 @@ def gib(value):
 
 
 class UI:
-    tabs = ('Overview','Memory','CPU / power','Sensors','BIOS','AMI setup','Backends','UEFI HII','IFR forms')
+    tabs = ('Overview','Memory','CPU / power','Sensors','BIOS','AMI setup','Backends','Settings','IFR forms')
     def __init__(self, screen, ami=None, questions_file=None, forms_file=None, hiidb=None):
         self.s=screen; self.hiidb=hiidb; self.native_status="Not loaded"; self.ami=ami; self.questions_file=questions_file; self.forms_file=forms_file; self.offline=bool(questions_file or forms_file or hiidb); self.tab=0; self.index=0; self.offset=0
         self.query=''; self.notice=''; self.rows=[]; self.cached={}; self.last=0
         self.sample=None; self.cpu=None; self.hii_group='All'
+        self.settings_group=None; self.settings_raw=False; self.settings_catalogue={}
         self.monitor=monitor.Monitor(); self.jobs=queue.Queue(); self.loading=False; self.raw_questions=None; self.raw_forms=None; self.proposals={}; self.firmware_status='Not loaded'; self.board=siliconhelm.identity()
         self.colors={}
         if curses.has_colors():
@@ -218,9 +220,10 @@ class UI:
         if isinstance(item,Exception):
             self.firmware_status=f'Load failed: {item}'
             self.cached[7]=self.cached[8]={'error':str(item)}
-            self.raw_questions=self.raw_forms=None; self.proposals.clear(); return
+            self.raw_questions=self.raw_forms=None; self.settings_catalogue={}; self.proposals.clear(); return
         q,f,rows,forms,warning,self.native_status=item
         self.raw_questions=q; self.raw_forms=f; self.cached[7]=rows; self.cached[8]=forms
+        self.settings_catalogue=settings.catalogue(rows)
         self.proposals.clear()
         self.firmware_status=f'{len(rows)} questions / {len(forms)} IFR records'+(' | IFR unavailable: '+warning if warning else '')
 
@@ -305,6 +308,15 @@ class UI:
         elif t==7:
             obj=self.cached.get(t,[])
             if isinstance(obj,dict): add('UEFI unavailable',obj.get('error','Unknown'))
+            elif not self.settings_raw:
+                if self.settings_group is None:
+                    for group, items in self.settings_catalogue.items():
+                        if items: add(group, f'{len(items)} settings >', {'settings_group':group})
+                else:
+                    add('< Back to categories','Enter / Esc',{'settings_back':True})
+                    for item in self.settings_catalogue.get(self.settings_group,[]):
+                        add(item['label'],settings.summary(item),{'settings_item':item})
+                if not rows: add('No curated settings',self.firmware_status+' | a: raw catalogue')
             else:
                 for row in obj:
                     if not hii_category(row,self.hii_group): continue
@@ -327,7 +339,7 @@ class UI:
             title=f'{i+1}:{name} ' if w>=115 else f'{i+1}:{name.split()[0][:3]} '
             if x+len(title)>w-1: break
             self.put(2,x,title,curses.A_REVERSE|curses.A_BOLD if i==self.tab else curses.A_DIM); x+=len(title)+1
-        self.put(3,1,f'{self.tabs[self.tab]}   |   filter: {self.query or "all"}'+(f' | {self.hii_group} | READ ONLY' if self.tab==7 else '')+(' | SNAPSHOT' if self.offline else ''),self.attr('heading'))
+        self.put(3,1,f'{self.tabs[self.tab]}   |   filter: {self.query or "all"}'+(f' | {self.hii_group if self.settings_raw else self.settings_group or "Categories"} | PREVIEW ONLY' if self.tab==7 else '')+(' | SNAPSHOT' if self.offline else ''),self.attr('heading'))
         self.put(4,1,'-'*(w-2)); height=h-8
         if self.index<self.offset:self.offset=self.index
         if self.index>=self.offset+height:self.offset=self.index-height+1
@@ -337,7 +349,7 @@ class UI:
             self.put(5+i-self.offset,1,name[:col-1].ljust(col),attr)
             self.put(5+i-self.offset,1+col,value,attr or (self.attr('ok') if 'history' in name or name.startswith('cpu') or name=='CPU utilisation' else 0))
         self.put(h-3,1,self.notice or (self.firmware_status if self.tab in (7,8) else 'Live monitoring | R reset history'),self.attr('heading'))
-        self.put(h-2,1,'1-9 tabs | / search | c category | p preview | v review | x clear | f fans | b save | r refresh | q quit')
+        self.put(h-2,1,'Enter open | Esc back | a raw/simple | p preview | v review | x clear | / filter | r refresh' if self.tab==7 else '1-9 tabs | / search | p preview | v review | x clear | f fans | b save | r refresh | q quit')
         self.s.refresh()
 
     def prompt(self,label):
@@ -433,9 +445,42 @@ class UI:
             d=self.choose('Duty (%)',[str(x) for x in range(0,101)],str(points[i][1]));
             if d is not None:points[i]=(int(t),int(d))
 
+    def settings_action(self, data, preview=False):
+        if not isinstance(data,dict): return
+        if 'settings_group' in data:
+            self.settings_group=data['settings_group']; self.index=self.offset=0; self.query=''; return
+        if 'settings_back' in data:
+            self.settings_group=None; self.index=self.offset=0; self.query=''; return
+        item=data.get('settings_item')
+        if item is None: return
+        variants=item['variants']
+        if len(variants)>1:
+            labels=[settings.variant_label(row) for row in variants]
+            selected=self.choose('Choose catalogue variant (identity unverified)',labels,subtitle='No variant is automatically selected as applicable')
+            if selected is None:return
+            row=variants[labels.index(selected)]
+        else: row=variants[0]
+        q=row['question']
+        if not preview:
+            self.detail(item['label'],[settings.variant_label(row),str(q.get('help','')), '', 'Stored catalogue value; applicability unverified.', 'Options:',*q['options'],'','Press p from the settings list to stage an enum preview.'])
+            return
+        self.preview_question(row)
+
+    def preview_question(self,d):
+        if self.loading: raise siliconhelm.SiliconHelmError('Wait for read-only refresh to finish')
+        if not isinstance(d,dict) or 'question' not in d: raise siliconhelm.SiliconHelmError('Select a firmware question')
+        q=d['question']; opts=q['options']
+        if len(opts)<2: raise siliconhelm.SiliconHelmError('No alternative enumerated option to preview; inspect numeric values read-only')
+        choice=self.choose('PREVIEW ONLY - '+q['name'],opts,q['answer'],'Stored: '+q['answer']+' | applicability unverified')
+        if choice is not None and choice!=q['answer']:
+            plan=firmware.proposal(d,choice,firmware.fingerprint(self.raw_questions))
+            self.proposals[d['row']]=plan; self.notice='Proposal staged in memory; no firmware write'
+
     def enter(self):
         if not self.rows:return
         title,value,d=self.rows[self.index]
+        if self.tab==7 and not self.settings_raw:
+            self.settings_action(d); return
         if self.offline and self.tab in (2,4,5):
             self.detail(title,['Snapshot mode: controls disabled',value]); return
         if self.tab==2 and isinstance(d,dict) and 'policy' in d:
@@ -490,6 +535,8 @@ class UI:
                 if time.monotonic()-self.last>=1:
                     self.sample_cpu();self.last=time.monotonic()
                 self.poll_firmware(); self.build_rows();self.draw(); k=self.s.getch()
+                if k==27 and self.tab==7 and not self.settings_raw and self.settings_group is not None:
+                    self.settings_group=None; self.index=self.offset=0; self.query=''; continue
                 if k in (ord('q'),27):return
                 if k in (curses.KEY_LEFT,curses.KEY_RIGHT) or ord('1')<=k<=ord('9'):
                     self.tab=((self.tab+(1 if k==curses.KEY_RIGHT else -1))%len(self.tabs) if k in (curses.KEY_LEFT,curses.KEY_RIGHT) else k-ord('1'))
@@ -498,7 +545,9 @@ class UI:
                         if self.tab in (7,8):
                             if not self.loading: self.start_firmware()
                         else: self.message('Reading backend...'); self.load(); self.notice=''
-                elif k==ord('c') and self.tab==7:
+                elif k==ord('a') and self.tab==7:
+                    self.settings_raw=not self.settings_raw; self.index=self.offset=0; self.query=''
+                elif k==ord('c') and self.tab==7 and self.settings_raw:
                     groups=('All','Memory','CPU / power','Fans','Boot','Storage'); self.hii_group=groups[(groups.index(self.hii_group)+1)%len(groups)]; self.index=self.offset=0
                 elif k==curses.KEY_UP:self.index-=1
                 elif k==curses.KEY_DOWN:self.index+=1
@@ -510,15 +559,9 @@ class UI:
                     else: self.message('Refreshing...');self.load();self.notice='Refreshed'
                 elif k==ord('R'): self.monitor.reset(); self.notice='History and temperature peaks reset'
                 elif k==ord('p') and self.tab==7:
-                    if self.loading: raise siliconhelm.SiliconHelmError('Wait for read-only refresh to finish')
                     d=self.rows[self.index][2] if self.rows else None
-                    if not isinstance(d,dict) or 'question' not in d: raise siliconhelm.SiliconHelmError('Select a firmware question')
-                    q=d['question']; opts=q['options']
-                    if len(opts)<2: raise siliconhelm.SiliconHelmError('No alternative enumerated option to preview')
-                    choice=self.choose('PREVIEW ONLY - '+q['name'],opts,q['answer'],'Stored: '+q['answer']+' | applicability unverified')
-                    if choice is not None and choice!=q['answer']:
-                        plan=firmware.proposal(d,choice,firmware.fingerprint(self.raw_questions))
-                        self.proposals[d['row']]=plan; self.notice='Proposal staged in memory; no firmware write'
+                    if self.settings_raw:self.preview_question(d)
+                    else:self.settings_action(d,preview=True)
                 elif k==ord('v'):
                     self.review()
                 elif k==ord('x'): self.proposals.clear(); self.notice='Proposals cleared'
