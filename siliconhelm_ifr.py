@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only IFR text catalogue. Locations are snapshot coordinates, not EFI IDs."""
 import re
 from collections import defaultdict

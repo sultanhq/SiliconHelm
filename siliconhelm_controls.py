@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only sensor capability inventory and fan curve previews."""
 import re
 from collections import defaultdict

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
 [ "$(id -u)" -eq 0 ] || { echo 'Run with sudo after reviewing the source.' >&2; exit 1; }
 cd -- "$(dirname -- "$0")"

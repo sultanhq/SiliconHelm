@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Installed entrypoint with an explicit, administrator-owned import path."""
 import sys
 sys.path.insert(0, '/usr/local/lib/siliconhelm')

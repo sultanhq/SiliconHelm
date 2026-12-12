@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Fixed read-only backend commands and private snapshot/preview export."""
 import json
 import os

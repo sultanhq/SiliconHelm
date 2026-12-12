@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """SiliconHelm CLI: independent Linux motherboard inspection and guarded firmware control."""
 import argparse
 import json
