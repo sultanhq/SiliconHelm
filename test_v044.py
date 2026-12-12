@@ -184,3 +184,63 @@ class DisplayAndFallbackTests(unittest.TestCase):
         self.assertFalse(any('CONTEXT / HELP' in c.args[2] for c in narrow))
         for calls,h,w in ((wide,24,126),(narrow,12,55)):
             self.assertTrue(all(0<=c.args[0]<h and 0<=c.args[1]<w-1 for c in calls))
+
+
+class AnnotationAndSimulationTests(unittest.TestCase):
+    def test_display_does_not_mutate_raw_answer(self):
+        # Arrange - real backend pattern with nested diagnostic brackets.
+        answer='Auto <selectable or grayed-out: missing <ValueUnavailable: SystemAccess>>'
+        raw=rows(q(answer=answer,flags=['CALLBACK','RESET_REQUIRED']))
+        # Act
+        e.annotate(raw,rows(q(answer=answer,flags=['CALLBACK','RESET_REQUIRED'])),[],enhanced=True)
+        item=s.visible_catalogue(raw)['Memory configuration'][0]
+        # Assert
+        self.assertEqual(s.stored_value(item),'Auto')
+        self.assertEqual(s.status(item),'Callback')
+        self.assertEqual(raw[0]['question']['answer'],answer)
+        self.assertIn('SystemAccess',e.answer_parts(raw[0])[1])
+        self.assertEqual(raw[0]['evidence_state'],'unknown')
+
+    def test_callback_filtered_inspection_does_not_allow_preview(self):
+        # Arrange
+        answer='Auto <selectable or grayed-out: missing <ValueUnavailable: SystemAccess>>'
+        raw=rows(q(answer=answer,options=['Auto','2400','3200'],flags=['CALLBACK']))
+        filtered=rows(q(answer=answer,flags=['CALLBACK']))
+        # Act
+        e.annotate(raw,filtered,[],enhanced=True)
+        ui=tui.UI.__new__(tui.UI);ui.detail=Mock();ui.preview_question=Mock()
+        ui.settings_action({'settings_item':s.catalogue(raw)['Memory configuration'][0]},preview=True)
+        # Assert
+        self.assertEqual(raw[0]['inspection_options'],['Auto','2400'])
+        self.assertNotIn('filtered_options',raw[0])
+        ui.preview_question.assert_not_called()
+        self.assertIn('2400',ui.detail.call_args.args[1])
+        self.assertNotIn('3200',ui.detail.call_args.args[1])
+
+    @patch('siliconhelm_firmware.trusted_backend',return_value='/trusted/uefisettings')
+    @patch('siliconhelm.checked')
+    def test_simulation_explicit_read_commands(self,checked,backend):
+        # Arrange
+        checked.side_effect=['--include --access-level','filtered','inclusive','forms']
+        # Act
+        raw,forms,note,filtered=f.collect_enhanced('administrator')
+        # Assert
+        self.assertIn('SIMULATION: assumed administrator',note)
+        self.assertEqual(checked.call_args_list[1].args[-2:],('--access-level','administrator'))
+        self.assertEqual(checked.call_args_list[2].args[-2:],('--access-level','administrator'))
+        self.assertTrue(all('set' not in call.args for call in checked.call_args_list))
+
+    @patch('siliconhelm_firmware.trusted_backend',return_value='/trusted/uefisettings')
+    @patch('siliconhelm.checked',return_value='legacy help')
+    def test_simulation_unsupported_fails_closed(self,checked,backend):
+        # Arrange / Act / Assert
+        with self.assertRaises(siliconhelm.SiliconHelmError):
+            f.collect_enhanced('user')
+        self.assertEqual(checked.call_count,1)
+
+    def test_simulation_blocks_preview_entry_points(self):
+        # Arrange
+        ui=tui.UI.__new__(tui.UI);ui.access_level='administrator'
+        # Act / Assert
+        with self.assertRaises(siliconhelm.SiliconHelmError):ui.preview_question(rows(q())[0])
+        with self.assertRaises(siliconhelm.SiliconHelmError):ui.fan_preview()

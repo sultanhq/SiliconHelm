@@ -89,7 +89,7 @@ def preferred_variant(item):
 
 
 def stored_value(item):
-    values=list(dict.fromkeys(r['question']['answer'] for r in item['variants']))
+    values=list(dict.fromkeys(evidence.answer_parts(r)[0] for r in item['variants']))
     return values[0] if len(values)==1 else 'Mixed stored values'
 
 
@@ -102,7 +102,9 @@ def status(item):
     variants=item['variants']
     if len(variants)>1:
         return f'{len(variants)} variants'
-    state=variants[0].get('evidence_state','unknown')
+    row=variants[0]; state=row.get('evidence_state','unknown')
+    if state=='unknown' and row.get('extended_backend'):
+        return 'Callback' if 'CALLBACK' in (row['question'].get('flags') or []) else 'Unresolved'
     return {'unknown':'','selectable candidate':'Candidate'}.get(state,state)
 
 

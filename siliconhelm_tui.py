@@ -148,7 +148,8 @@ def gib(value):
 
 class UI:
     tabs = ('Overview','Memory','CPU / power','Sensors','BIOS','AMI setup','Backends','Settings','IFR forms')
-    def __init__(self, screen, ami=None, questions_file=None, forms_file=None, hiidb=None):
+    def __init__(self, screen, ami=None, questions_file=None, forms_file=None, hiidb=None, access_level=None):
+        self.access_level=access_level
         self.s=screen; self.hiidb=hiidb; self.native_status="Not loaded"; self.ami=ami; self.questions_file=questions_file; self.forms_file=forms_file; self.offline=bool(questions_file or forms_file or hiidb); self.tab=0; self.index=0; self.offset=0
         self.query=''; self.notice=''; self.rows=[]; self.cached={}; self.last=0
         self.sample=None; self.cpu=None; self.hii_group='All'
@@ -197,7 +198,7 @@ class UI:
                     f=ifr.read_snapshot(self.forms_file) if self.forms_file else None
                     warning=None
                 else:
-                    q,f,warning,filtered=firmware.collect_enhanced()
+                    q,f,warning,filtered=firmware.collect_enhanced(self.access_level)
                     try: dimms=siliconhelm.parse_dimms(siliconhelm.checked('dmidecode','-t','memory'))
                     except (siliconhelm.SiliconHelmError,OSError): dimms=[]
                     hardware=settings.hardware_context(self.board,siliconhelm.read(siliconhelm.PROC/'cpuinfo'),dimms)
@@ -361,7 +362,7 @@ class UI:
             title=f'{i+1}:{name} ' if w>=115 else f'{i+1}:{name.split()[0][:3]} '
             if x+len(title)>w-1: break
             self.put(2,x,title,curses.A_REVERSE|curses.A_BOLD if i==self.tab else curses.A_DIM); x+=len(title)+1
-        self.put(3,1,f'{self.tabs[self.tab]}   |   filter: {self.query or "all"}'+(f' | {self.hii_group if self.settings_raw else self.settings_group or "Categories"} | PREVIEW ONLY' if self.tab==7 else '')+(' | SNAPSHOT' if self.offline else ''),self.attr('heading'))
+        self.put(3,1,f'{self.tabs[self.tab]}   |   filter: {self.query or "all"}'+(f' | {self.hii_group if self.settings_raw else self.settings_group or "Categories"} | PREVIEW ONLY' if self.tab==7 else '')+(' | SNAPSHOT' if self.offline else '')+(' | SIMULATED '+self.access_level.upper() if self.access_level else ''),self.attr('heading'))
         self.put(4,1,'-'*(w-2)); height=h-8
         if self.tab==7 and not self.settings_raw:
             self.draw_settings(h,w); self.s.refresh(); return
@@ -416,7 +417,13 @@ class UI:
                 variants=item['variants']
                 lines+=['','Applicability: '+settings.status(item) if settings.status(item) else 'Applicability unverified']
                 if preferred is not None:
-                    lines+=[str(preferred['question'].get('help',''))]
+                    _,annotation=evidence.answer_parts(preferred)
+                    flags=preferred['question'].get('flags') or []
+                    if 'CALLBACK' in flags:lines+=['Callback-dependent; inspect only.']
+                    if 'RESET_REQUIRED' in flags:lines+=['Firmware marks reset required.']
+                    if annotation:lines+=['Condition: '+annotation]
+                    if 'inspection_options' in preferred:lines+=[f"{len(preferred['inspection_options'])} filtered options (inspect with i)"]
+                    lines+=['',str(preferred['question'].get('help',''))]
                 else:
                     lines+=['Multiple firmware variants; choose explicitly.']
                 if item.get('hidden_count'):lines+=[f"{item['hidden_count']} suppressed variants omitted"]
@@ -502,6 +509,7 @@ class UI:
         finally:self.s.timeout(250)
 
     def fan_preview(self):
+        if getattr(self,'access_level',None): raise siliconhelm.SiliconHelmError('Access simulation is inspection only')
         if self.loading or not self.raw_questions:raise siliconhelm.SiliconHelmError('Load firmware questions first')
         rows=self.cached.get(7,[])
         curves=controls.curves(rows if isinstance(rows,list) else [])
@@ -536,17 +544,27 @@ class UI:
             if selected is None:return
             row=variants[labels.index(selected)]
         q=row['question']
-        if inspect or not preview:
+        flags=q.get('flags',[])
+        inspect_only=(getattr(self,'access_level',None) is not None or
+                      row.get('evidence_state') in evidence.BLOCKED or
+                      not isinstance(flags,list) or 'CALLBACK' in flags or 'READ_ONLY' in flags or
+                      (row.get('extended_backend') and 'filtered_options' not in row))
+        if inspect or not preview or inspect_only:
             n=row.get('direct_native',{})
+            opts=row.get('inspection_options',row.get('filtered_options',q['options']))
+            heading='Options (filtered backend observation; not write authorization):' if 'inspection_options' in row or 'filtered_options' in row else 'Options (unfiltered catalogue):'
             self.detail(item['label'],[settings.variant_label(row),str(q.get('help','')),
                 'Backend state: '+row.get('evidence_state','unknown'),
                 'Native identity: '+str((n.get('guid'),n.get('question_id'))) if n else 'Native identity unverified',
                 'Effective: '+settings.effective(item['label'],getattr(self,'hardware',{}),{} if getattr(self,'offline',True) else self.monitor.packages),
-                '','Options (catalogue):',*q['options'],'','All firmware proposals are preview-only.'])
+                'Flags: '+', '.join(str(flag) for flag in flags) if isinstance(flags,list) else 'Flags: unknown',
+                '','Raw answer: '+q['answer'],'',heading,*opts,'',
+                'Inspection only; no change can be staged.' if inspect_only else 'All firmware proposals are preview-only.'])
             return
         self.preview_question(row)
 
     def preview_question(self,d):
+        if getattr(self,'access_level',None): raise siliconhelm.SiliconHelmError('Access simulation is inspection only')
         if self.loading: raise siliconhelm.SiliconHelmError('Wait for read-only refresh to finish')
         if not isinstance(d,dict) or 'question' not in d: raise siliconhelm.SiliconHelmError('Select a firmware question')
         q=d['question']
@@ -584,8 +602,8 @@ class UI:
         title,value,d=self.rows[self.index]
         if self.tab==7 and not self.settings_raw:
             self.settings_action(d,preview=True); return
-        if self.offline and self.tab in (2,4,5):
-            self.detail(title,['Snapshot mode: controls disabled',value]); return
+        if (self.offline or getattr(self,'access_level',None)) and self.tab in (2,4,5):
+            self.detail(title,['Snapshot or access simulation: controls disabled',value]); return
         if self.tab==2 and isinstance(d,dict) and 'policy' in d:
             allowed=(d.get('scaling_available_governors') or '').split(); current=d.get('scaling_governor')
             if not allowed or not current:raise siliconhelm.SiliconHelmError('Governor interface unavailable')
@@ -677,6 +695,7 @@ class UI:
                 elif k==ord('x'): self.proposals.clear(); self.notice='Proposals cleared'
                 elif k==ord('f') and self.tab in (3,7):self.fan_preview()
                 elif k==ord('b') and self.tab in (7,8):
+                    if self.access_level: raise siliconhelm.SiliconHelmError('Simulation catalogue export disabled; use explicit diagnostic command')
                     if self.loading or not self.raw_questions: raise siliconhelm.SiliconHelmError('No completed question snapshot to save')
                     if os.geteuid()!=0: raise siliconhelm.SiliconHelmError('Private system snapshot export requires root')
                     if self.prompt('Save private catalogue, not restorable backup? Type SAVE: ')=='SAVE':
@@ -684,7 +703,7 @@ class UI:
 
                 elif k in (10,13,curses.KEY_ENTER):self.enter()
                 elif k in (ord('e'),ord('E')) and self.tab==5:
-                    if self.offline: raise siliconhelm.SiliconHelmError('AMI execution disabled in snapshot mode')
+                    if self.offline or self.access_level: raise siliconhelm.SiliconHelmError('AMI execution disabled in snapshot or simulation mode')
                     if not self.ami:raise siliconhelm.SiliconHelmError('Start with --ami-bin /trusted/path/SCELNX_64')
                     self.detail('AMI vendor export',['This executes proprietary firmware code as root.','Only proceed with a trusted compatible binary and local recovery.','No import, hidden-option flags, or driver installation.'])
                     if self.prompt('Type EXPORT to continue: ')=='EXPORT':
@@ -698,8 +717,9 @@ class UI:
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--ami-bin',help='Explicit path to trusted administrator-installed native AMI executable');p.add_argument('--version',action='version',version=siliconhelm.VERSION)
     p.add_argument('--questions',help='Offline question JSON snapshot (controls disabled)'); p.add_argument('--forms',help='Saved IFR text export (controls disabled)')
-    p.add_argument('--hiidb',help='Offline binary HII snapshot for native metadata'); a=p.parse_args(argv)
-    try:curses.wrapper(lambda s:UI(s,a.ami_bin,a.questions,a.forms,a.hiidb).loop())
+    p.add_argument('--hiidb',help='Offline binary HII snapshot for native metadata'); p.add_argument('--simulate-access-level',choices=('administrator','user'),help='Read-only AMI visibility simulation; no authentication or preview staging'); a=p.parse_args(argv)
+    if a.simulate_access_level and (a.questions or a.forms or a.hiidb or a.ami_bin): p.error('Access simulation requires live HII discovery without AMI export or offline inputs')
+    try:curses.wrapper(lambda s:UI(s,a.ami_bin,a.questions,a.forms,a.hiidb,a.simulate_access_level).loop())
     except KeyboardInterrupt:return 130
     except curses.error as exc:print(f'SiliconHelm: {exc}. Run in an interactive terminal (ssh -t).');return 1
     return 0

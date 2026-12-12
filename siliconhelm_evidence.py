@@ -31,6 +31,24 @@ def key_counts(rows):
     return Counter(identity(r['question']) for r in rows)
 
 
+def answer_parts(row):
+    """Presentation only: keep the original answer for all evidence checks."""
+    answer=row['question']['answer']
+    if not row.get('extended_backend'):
+        return answer,''
+    pattern=r' <(?:selectable|grayed-out|suppressed|disabled)(?: or (?:selectable|grayed-out|suppressed|disabled))*(?:: |>)'
+    for match in re.finditer(pattern,answer):
+        suffix=answer[match.start()+1:]
+        depth=0
+        for i,char in enumerate(suffix):
+            if char=='<': depth+=1
+            elif char=='>': depth-=1
+            if depth==0: break
+        if depth==0 and i==len(suffix)-1:
+            return answer[:match.start()],suffix
+    return answer,''
+
+
 def reported_state(q):
     """Recognize documented terminal annotations; uncertainty never becomes selectable."""
     answer=q['answer'].strip()
@@ -67,6 +85,7 @@ def annotate(rows, filtered, records, enhanced=False):
         row['evidence_state']='unknown'
         row['extended_backend']=enhanced
         row.pop('filtered_options',None)
+        row.pop('inspection_options',None)
         row.pop('direct_native',None)
         q=row['question']
         key=identity(q)
@@ -89,15 +108,15 @@ def annotate(rows, filtered, records, enhanced=False):
         other=defaults[key]
         if any(q.get(k)!=other.get(k) for k in ('name','help','answer','flags')):
             continue
-        if state!='selectable candidate' or reported_state(other)!=state:
-            continue
         opts=other['options']
         if len(set(opts))!=len(opts) or any('<' in o or '>' in o for o in opts):
             continue
         if not set(opts)<=set(q['options']):
             continue
-        row['evidence_state']=state
-        row['filtered_options']=list(opts)
+        row['inspection_options']=list(opts)
+        if state=='selectable candidate' and reported_state(other)==state:
+            row['evidence_state']=state
+            row['filtered_options']=list(opts)
     return rows
 
 

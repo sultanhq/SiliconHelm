@@ -82,6 +82,16 @@ Reference backend contract: [LinuxBoot revision 2c844928](https://github.com/lin
 [Intel i3-10100 specifications](https://www.intel.com/content/www/us/en/products/sku/199283/intel-core-i310100-processor-6m-cache-up-to-4-30-ghz/specifications.html)
 and [MSI H410M-A PRO specifications](https://www.msi.com/Motherboard/H410M-A-PRO/Specification).
 The external backend is not bundled or installed automatically.
+
+Condition annotations are separated from the displayed stored value; the
+original answer is preserved for evidence and inspection. Callback-dependent
+or unresolved questions show corroborated filtered options for inspection,
+never for staging a change. Explicit live visibility simulation is available
+with `sudo siliconhelm tui --simulate-access-level administrator` (or `user`).
+This is an assumed AMI access level, not authentication. Both reads use the
+same assumption; unsupported backends fail closed. Simulation disables
+preview staging, firmware/runtime writes, AMI export and snapshot saving.
+Normal discovery never assumes a firmware access level.
 QEMU/OVMF integration and real upgraded-backend validation remain outstanding.
 
 ## BIOS-style Settings browser

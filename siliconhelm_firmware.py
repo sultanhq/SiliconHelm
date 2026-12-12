@@ -30,7 +30,7 @@ def collect():
     return questions,forms,warning
 
 
-def collect_enhanced():
+def collect_enhanced(access_level=None):
     """Fixed read commands only. An older backend keeps its existing behavior."""
     p=trusted_backend()
     notes=[]
@@ -39,13 +39,20 @@ def collect_enhanced():
         help_text=siliconhelm.checked(str(p),'hii','list-questions','--help',timeout=15)
     except siliconhelm.SiliconHelmError:
         help_text=''
-    questions=siliconhelm.checked(str(p),'hii','list-questions','--json',timeout=120)
+    selection=()
+    if access_level is not None:
+        if access_level not in ('administrator','user') or '--access-level' not in help_text or '--include' not in help_text:
+            raise siliconhelm.SiliconHelmError('Requested access simulation unsupported by backend')
+        selection=('--access-level',access_level)
+        notes.append('SIMULATION: assumed '+access_level)
+    questions=siliconhelm.checked(str(p),'hii','list-questions','--json',*selection,timeout=120)
     if '--include' in help_text:
         try:
-            inclusive=siliconhelm.checked(str(p),'hii','list-questions','--json','--include',evidence.INCLUDE,timeout=120)
+            inclusive=siliconhelm.checked(str(p),'hii','list-questions','--json','--include',evidence.INCLUDE,*selection,timeout=120)
             filtered,questions=questions,inclusive
             notes.append('Extended backend; inclusive and filtered reads')
         except siliconhelm.SiliconHelmError:
+            if access_level is not None: raise
             notes.append('Inclusive read failed; applicability unknown')
     else:
         notes.append('Legacy backend; applicability unknown')
