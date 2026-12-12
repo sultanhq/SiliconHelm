@@ -1,3 +1,73 @@
 # SiliconHelm
 
-Linux terminal hardware monitoring and firmware inspection.
+SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
+
+**Version 0.4.2 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+
+## Install
+
+Review the source before installing with administrative privileges. From a checkout on Linux:
+
+```sh
+python3 -m unittest discover -v
+sudo ./install.sh
+siliconhelm --version
+siliconhelm
+```
+
+Run `sudo siliconhelm` only when you need privileged hardware discovery or supported administrative controls. The TUI requires a real terminal (at least 55×12; 120×35 recommended) or SSH with a PTY. CLI commands include `siliconhelm status`, `siliconhelm watch`, and `siliconhelm bios probe`.
+
+## Features
+
+- Live CPU and memory history, utilisation and frequency per logical CPU, swap, I/O wait and pressure.
+- CPU package temperature, RAPL energy-derived power and exposed power constraints when available.
+- Memory configuration and SPD data using optional system utilities.
+- Sensor readings and temperature min/max/mean; Linux hwmon driver, fan, voltage and PWM inventory. Drivers are never loaded automatically.
+- Automatic read-only HII discovery via a separately installed, trusted `/usr/local/bin/uefisettings` backend. Optional AMI export and fwupd settings on supported platforms.
+- Searchable BIOS questions and IFR forms, duplicate preservation, stored values, option encodings, numeric ranges and experimental native metadata. Native candidates are matched by package/form-set and opcode sequence, with additional option-encoding checks; they are not verified write identities.
+- Interactive, read-only firmware option and fan curve previews, review and private diagnostic snapshots.
+
+## Navigation
+
+| Key | Action |
+| --- | --- |
+| 1–9 | Overview, Memory, CPU/Power, Sensors, BIOS (fwupd), AMI, Backends, UEFI HII, IFR |
+| Arrows / PgUp / PgDn | Navigate |
+| Enter | Inspect selected item |
+| / | Filter |
+| c | Cycle HII categories |
+| p | Preview a firmware option in HII |
+| f | Fan curve preview in Sensors or HII |
+| v | Review proposals |
+| x | Discard proposals |
+| b | Save private diagnostic snapshot |
+| r / R | Refresh / reset monitoring history |
+| q | Quit |
+
+The main dashboard samples approximately every second. Modal screens and synchronous backend calls can pause monitoring. The 60-sample history is in memory only.
+
+## Optional system tools
+
+`dmidecode`, `decode-dimms` (i2c-tools), `fwupdmgr`, and `uefisettings` provide additional information when installed and supported. Install and validate firmware utilities separately; SiliconHelm does not download, bundle or install vendor software. Only use trusted, compatible tools. Some commands require root.
+
+Offline snapshots can be inspected without firmware writes:
+
+```sh
+siliconhelm tui --questions ./uefi-questions.json \
+  --forms ./uefi-forms.txt --hiidb ./hiidb.bin
+siliconhelm native ./hiidb.bin > native-metadata.json
+```
+
+The snapshots may not reflect the running system. Explicit offline snapshot mode disables TUI firmware and governor modification controls. Hardware monitoring still reads the local machine.
+
+## Firmware safety and limitations
+
+HII and fan previews cannot be applied. Native metadata is experimental: question IDs, raw storage fields and conditional scopes are not proof of identity, writability or applicability. Conditional expressions are not fully evaluated; vendor-specific bitfields and hidden options may not be understood. No raw EFI writes, AMI import, fan hardware writes, BIOS flashing, automatic reboot or recovery automation are implemented. The supported fwupd enumeration-write path and runtime governor controls require explicit actions; firmware changes require tested physical or out-of-band recovery. Review all settings and platform compatibility before proceeding.
+
+Diagnostic snapshots live under `/var/lib/siliconhelm/snapshot-*` with private permissions. They are **not restorable NVRAM backups** and must never be imported as such. Firmware exports may contain private machine data: do not publish them.
+
+## Testing and release status
+
+Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.2 native parser changes need testing against real HII binaries.
+
+This is a draft development release. A distribution licence has not yet been selected; review licensing before redistribution.
