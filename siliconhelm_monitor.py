@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only Linux monitoring. Missing counters remain unavailable."""
 from collections import deque
 import re

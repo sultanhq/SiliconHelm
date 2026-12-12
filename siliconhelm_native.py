@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only native IFR metadata from an extracted HII package list.
 UEFI 2.10 chapter 33. No device reads, writes, or visibility evaluation here.
 The raw VarStoreInfo field is not automatically a byte offset (e.g. bitfields).
