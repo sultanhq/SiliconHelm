@@ -1,5 +1,7 @@
 # SiliconHelm
 
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
 **Version 0.4.2 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
@@ -70,4 +72,21 @@ Diagnostic snapshots live under `/var/lib/siliconhelm/snapshot-*` with private p
 
 Run `python3 -m unittest discover -v`. Tests use synthetic fixtures and mock hardware operations. Real-board validation is separate from automated testing; no unit-test result establishes firmware write safety. The v0.4.2 native parser changes need testing against real HII binaries.
 
-This is a draft development release. A distribution licence has not yet been selected; review licensing before redistribution.
+## Real HII binary acceptance test (read-only)
+
+Use a privately retained HII binary, or extract one with a trusted compatible backend using `sudo uefisettings hii extract-db /path/to/private/hiidb.bin`. No privileged operation is needed if the binary already exists. Do not commit the binary or its output.
+
+From the checkout:
+
+```sh
+umask 077
+python3 siliconhelm_native.py /path/to/private/hiidb.bin > /path/to/private/native-metadata.json
+```
+
+Check for valid nonempty JSON and verify all records have `write_allowed: false`. Inspect representative questions in tab 9 with matching question and IFR exports from the same snapshot. Compare form-set information and numeric option encodings. Conflicting encodings must withhold candidates; matches remain candidate metadata. Successful parsing does not establish native identity, visibility, applicability or safe write capability.
+
+## Licence and acknowledgements
+
+SiliconHelm is free software licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE). It is provided without warranty to the extent permitted by applicable law, including no implied warranty of merchantability or fitness for a particular purpose.
+
+See [third-party notices](THIRD_PARTY_NOTICES.md), [security policy](SECURITY.md) and [contributing guidelines](CONTRIBUTING.md). This remains a draft development release.
