@@ -31,7 +31,12 @@ guest test harness, not a live SiliconHelm write implementation. Its upstream
 tests include restricted-state and negative cases inside disposable firmware.
 No physical hardware writes are authorized by success.
 
-## Future preflight gate (not implemented as an apply path)
+## Read-only preflight and future apply gate
+
+The current CLI preflight verifies a unique identity, expected stored answer,
+corroborated proposed value and conservative configuration classification.
+It reports the original observation and unverified restoration/recovery gates.
+It never authorizes or executes an apply operation.
 
 Require independently verified hardware/backend compatibility, an exact current
 value and unique formset/question identity, supported storage and callback

@@ -201,6 +201,9 @@ def main(argv=None):
     subs.add_parser('memory',help='Read DMI and SPD memory configuration')
     b=subs.add_parser('bios',help='Firmware discovery and guarded controls').add_subparsers(dest='action',required=True)
     a=b.add_parser('assess',help='Read-only configuration assessment; no apply capability'); a.add_argument('--name',help='Case-insensitive name substring');
+    a=b.add_parser('preflight',help='Read-only assessment of one proposed value; cannot apply')
+    a.add_argument('--form-set-guid',required=True); a.add_argument('--question-id',required=True,type=int)
+    a.add_argument('--expect',required=True); a.add_argument('--value',required=True)
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
@@ -214,6 +217,9 @@ def main(argv=None):
         elif args.action=='assess':
             import siliconhelm_config
             show(siliconhelm_config.collect_assessment(args.name))
+        elif args.action=='preflight':
+            import siliconhelm_config
+            show(siliconhelm_config.collect_preflight(args.form_set_guid,args.question_id,args.expect,args.value))
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())

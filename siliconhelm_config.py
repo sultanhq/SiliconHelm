@@ -55,7 +55,7 @@ def classify(row, *, simulated=False, offline=False):
     return decision('EFI storage candidate','Runtime access, storage layout, backend write semantics and recovery still require validation')
 
 
-def collect_assessment(name=None):
+def collect_rows():
     # Only the same trusted read commands as the existing TUI. No apply API.
     from siliconhelm_tui import parse_hii
     raw,_,warning,filtered=firmware.collect_enhanced()
@@ -70,7 +70,60 @@ def collect_assessment(name=None):
     except (siliconhelm.SiliconHelmError,OSError,ValueError) as exc:
         notes.append('Native extraction unavailable: '+str(exc))
     evidence.annotate(rows,parse_hii(filtered) if filtered is not None else [],records,enhanced=filtered is not None)
+    return rows,notes
+
+
+def collect_assessment(name=None):
+    rows,notes=collect_rows()
     results=[classify(r) for r in rows if name is None or name.casefold() in r['question']['name'].casefold()]
     return {'mode':'read-only assessment','write_allowed':False,'board':siliconhelm.identity(),
             'notes':notes,'counts':dict(Counter(r['classification'] for r in results)),
             'questions':results}
+
+
+def preflight(rows, guid, question_id, expected, proposed):
+    """Assess a proposed value against fresh discovery, never an apply token."""
+    key=evidence.identity({'form_set_guid':guid,'question_id':question_id})
+    if key is None:
+        raise ValueError('Expected a valid form-set UUID and question ID 1–65535')
+    matches=[r for r in rows if evidence.identity(r['question'])==key]
+    if len(matches)!=1:
+        raise ValueError('Question identity missing or ambiguous')
+    row=matches[0]
+    q=row['question']
+    assessment=classify(row)
+    problems=[]
+    if assessment['classification']!='EFI storage candidate':
+        problems.append(assessment['reason'])
+    if q['answer']!=expected:
+        problems.append('Expected stored answer does not match unannotated live answer')
+    if proposed==expected:
+        problems.append('Proposed value is unchanged')
+    n=row.get('direct_native',{})
+    if n.get('kind')=='Numeric':
+        try:
+            evidence.validate_number(row,proposed)
+        except ValueError as exc:
+            problems.append(str(exc))
+    elif n.get('kind')=='OneOf':
+        if proposed not in row.get('filtered_options',[]):
+            problems.append('Proposed option is not corroborated by filtered discovery')
+    else:
+        problems.append('Unsupported or unverified native question type')
+    return {'mode':'read-only preflight','assessment':assessment,'expected':expected,
+            'proposed':proposed,'value_checks_passed':not problems,
+            'blockers':problems,'write_allowed':False,'apply_supported':False,
+            'recovery':{'original_observed_answer':q['answer'],
+                        'restoration_verified':False,'physical_or_oob_recovery_verified':False,
+                        'requirements':['Independently verify a supported backend and safe operating value',
+                                        'Establish and test recovery outside the running OS',
+                                        'Re-read current state immediately before any future write',
+                                        'Verify immediate readback and post-reboot persistence',
+                                        'Verify restoration and post-reboot readback']},
+            'note':'A passing value check is not a safe operating range, permission, or write authorization.'}
+
+
+def collect_preflight(guid,question_id,expected,proposed):
+    rows,notes=collect_rows()
+    result=preflight(rows,guid,question_id,expected,proposed)
+    return {**result,'board':siliconhelm.identity(),'notes':notes}

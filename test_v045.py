@@ -64,3 +64,42 @@ class ConfigurationTests(unittest.TestCase):
         r['direct_native']['kind']='Numeric'
         # Act / Assert
         self.assertEqual(c.classify(r)['classification'],'unverified value')
+
+
+    def test_preflight_is_never_apply_authorization(self):
+        # Arrange
+        r=candidate()
+        # Act
+        plan=c.preflight([r],GUID,1,'Auto','2400')
+        # Assert
+        self.assertTrue(plan['value_checks_passed'])
+        self.assertFalse(plan['write_allowed'])
+        self.assertFalse(plan['apply_supported'])
+        self.assertFalse(plan['recovery']['restoration_verified'])
+
+    def test_preflight_rejects_stale_invalid_and_duplicate(self):
+        # Arrange
+        r=candidate()
+        # Act / Assert
+        self.assertFalse(c.preflight([r],GUID,1,'old','3200')['value_checks_passed'])
+        with self.assertRaises(ValueError):
+            c.preflight([r,r],GUID,1,'Auto','2400')
+
+    def test_preflight_callback_cannot_pass(self):
+        # Arrange
+        r=candidate(['CALLBACK'])
+        # Act
+        plan=c.preflight([r],GUID,1,'Auto','2400')
+        # Assert
+        self.assertFalse(plan['value_checks_passed'])
+        self.assertFalse(plan['write_allowed'])
+
+    def test_preflight_numeric_validates_step(self):
+        # Arrange
+        raw=rows(q(answer='10',options=[]))
+        rec={'guid':GUID,'question_id':1,'identity_unique':True,'kind':'Numeric',
+             'flags':16,'store':{'type':'EFI buffer'},'numeric_bounds':{'min':0,'max':20,'step':5}}
+        e.annotate(raw,raw,[rec],enhanced=True)
+        # Act / Assert
+        self.assertTrue(c.preflight(raw,GUID,1,'10','15')['value_checks_passed'])
+        self.assertFalse(c.preflight(raw,GUID,1,'10','16')['value_checks_passed'])

@@ -173,3 +173,10 @@ numeric restoration and further reboot check. Writes are made only by the
 upstream guest CLI on disposable virtual NVRAM; no host firmware access or
 SiliconHelm HII apply command is introduced. The lab is not proof of
 compatibility with AMI firmware. See [configuration design](docs/configuration.md).
+
+
+`sudo siliconhelm bios preflight --form-set-guid UUID --question-id ID --expect OLD --value NEW`
+performs a fresh read-only comparison against a unique identity, checks the
+value against corroborated choices/range, and reports outstanding recovery
+requirements. It always returns `write_allowed: false`; no apply token is
+created even if the value checks pass.
