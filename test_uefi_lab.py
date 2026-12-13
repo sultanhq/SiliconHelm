@@ -28,3 +28,20 @@ class UefiLabTests(unittest.TestCase):
         # Act / Assert
         self.assertNotRegex(source, r'->\s*(?:ExtractConfig|RouteConfig|Callback|SetVariable)\s*\(')
         self.assertNotIn('SiliconHelmLab', source)
+
+
+    def test_current_configuration_selected_before_decoding(self):
+        # Arrange - inspect the fixture-specific read path.
+        source = (UEFI / 'SiliconHelmLab.c').read_text()
+        reader = source.split('STATIC EFI_STATUS ReadSample(', 1)[1].split(
+            'EFI_STATUS EFIAPI UefiMain(', 1)[0]
+        # Act
+        extract = reader.index('Routing->ExtractConfig(')
+        select = reader.index('Routing->GetAltConfig(')
+        decode = reader.index('Routing->ConfigToBlock(')
+        # Assert - alternate defaults are not fed to the single-response decoder.
+        self.assertLess(extract, select)
+        self.assertLess(select, decode)
+        self.assertIn('DevicePath, NULL, &Current', reader)
+        self.assertIn('ConfigToBlock(Routing, Current,', reader)
+        self.assertNotIn('ConfigToBlock(Routing, Result,', reader)

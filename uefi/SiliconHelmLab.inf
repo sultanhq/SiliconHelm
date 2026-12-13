@@ -25,6 +25,7 @@
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gEfiDevicePathProtocolGuid
   gEfiHiiDatabaseProtocolGuid
   gEfiHiiConfigAccessProtocolGuid
   gEfiHiiConfigRoutingProtocolGuid

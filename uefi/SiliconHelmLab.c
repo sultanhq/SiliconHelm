@@ -2,6 +2,7 @@
 // LAB ONLY. Never install this executable on physical hardware.
 #include <Uefi.h>
 #include <Protocol/HiiDatabase.h>
+#include <Protocol/DevicePath.h>
 #include <Protocol/HiiConfigAccess.h>
 #include <Protocol/HiiConfigRouting.h>
 #include <Protocol/ShellParameters.h>
@@ -30,21 +31,51 @@ STATIC EFI_STATUS CheckMarker(VOID) {
   return EFI_SUCCESS;
 }
 
-STATIC EFI_STATUS ReadSample(EFI_HII_CONFIG_ROUTING_PROTOCOL *Routing, EFI_STRING Request, UINT8 *Value) {
-  EFI_STRING Result = NULL, Progress = NULL;
+STATIC EFI_STATUS ReadSample(EFI_HII_CONFIG_ROUTING_PROTOCOL *Routing,
+                             EFI_DEVICE_PATH_PROTOCOL *DevicePath,
+                             EFI_STRING Request, UINT8 *Value) {
+  EFI_STRING Result = NULL, Current = NULL, Progress = NULL;
   DRIVER_SAMPLE_CONFIGURATION Data;
   UINTN Size = sizeof(Data);
   EFI_STATUS Status;
   ZeroMem(&Data, sizeof(Data));
   Status = Routing->ExtractConfig(Routing, Request, &Progress, &Result);
-  if (!EFI_ERROR(Status)) {
-    if (Progress == NULL || *Progress != 0 || Result == NULL) Status = EFI_COMPROMISED_DATA;
-    else {
-      Progress = NULL;
-      Status = Routing->ConfigToBlock(Routing, Result, (UINT8 *)&Data, &Size, &Progress);
-      if (!EFI_ERROR(Status)) *Value = Data.HowOldAreYouInYears;
-    }
+  if (EFI_ERROR(Status)) {
+    Print(L"SH_LAB ExtractConfig failed: %r\r\n", Status);
+    goto Exit;
   }
+  if (Progress == NULL || *Progress != 0 || Result == NULL) {
+    Status = EFI_COMPROMISED_DATA;
+    Print(L"SH_LAB incomplete ExtractConfig response\r\n");
+    goto Exit;
+  }
+  // ExtractConfig returns a MultiConfigAltResp. Select the CURRENT response
+  // for the exact GUID/name/device path, never an ALTCFG default.
+  Status = Routing->GetAltConfig(Routing, Result, &SampleGuid, L"MyIfrNVData",
+                                 DevicePath, NULL, &Current);
+  if (EFI_ERROR(Status) || Current == NULL) {
+    if (!EFI_ERROR(Status)) Status = EFI_COMPROMISED_DATA;
+    Print(L"SH_LAB GetAltConfig current response failed: %r\r\n", Status);
+    goto Exit;
+  }
+  // Only a disposable fixture response, never physical firmware data.
+  Print(L"SH_LAB current fixture response: %s\r\n", Current);
+  Progress = NULL;
+  Status = Routing->ConfigToBlock(Routing, Current, (UINT8 *)&Data, &Size, &Progress);
+  if (EFI_ERROR(Status)) {
+    Print(L"SH_LAB ConfigToBlock failed: %r\r\n", Status);
+    goto Exit;
+  }
+  // ConfigToBlock returns the largest modified byte index, not byte count.
+  if (Progress == NULL || *Progress != 0 ||
+      Size != OFFSET_OF(DRIVER_SAMPLE_CONFIGURATION, HowOldAreYouInYears)) {
+    Status = EFI_COMPROMISED_DATA;
+    Print(L"SH_LAB unexpected decoded block index=%u\r\n", (UINT32)Size);
+    goto Exit;
+  }
+  *Value = Data.HowOldAreYouInYears;
+Exit:
+  if (Current != NULL) FreePool(Current);
   if (Result != NULL) FreePool(Result);
   return Status;
 }
@@ -56,6 +87,7 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   EFI_HII_CONFIG_ACCESS_PROTOCOL *Access = NULL;
   EFI_HII_HANDLE *Handles = NULL;
   EFI_HANDLE Driver = NULL;
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath = NULL;
   EFI_STRING Header = NULL, Progress = NULL;
   CHAR16 Request[512], Response[544];
   EFI_IFR_TYPE_VALUE CallbackValue;
@@ -88,15 +120,21 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   if (EFI_ERROR(Db->GetPackageListHandle(Db, Handles[0], &Driver)) || Driver == NULL ||
       EFI_ERROR(gBS->HandleProtocol(Driver, &gEfiHiiConfigAccessProtocolGuid, (VOID **)&Access)) ||
       Access == NULL || Access->Callback == NULL) goto Done;
+  if (EFI_ERROR(gBS->HandleProtocol(Driver, &gEfiDevicePathProtocolGuid, (VOID **)&DevicePath)) ||
+      DevicePath == NULL) goto Done;
   Header = HiiConstructConfigHdr(&SampleGuid, L"MyIfrNVData", Driver);
   if (Header == NULL || StrLen(Header) > 400) goto Done;
   UnicodeSPrint(Request, sizeof(Request), L"%s&OFFSET=%04x&WIDTH=0001", Header,
                 (UINT32)OFFSET_OF(DRIVER_SAMPLE_CONFIGURATION, HowOldAreYouInYears));
   // Arrange: exact fixture identity and expected stored byte.
-  if (EFI_ERROR(ReadSample(Routing, Request, &Before)) || Before != Expected) {
+  Status = ReadSample(Routing, DevicePath, Request, &Before);
+  if (EFI_ERROR(Status)) goto Done;
+  if (Before != Expected) {
     Print(L"SH_LAB unexpected before=%u expected=%u\r\n", Before, Expected);
+    Status = EFI_ABORTED;
     goto Done;
   }
+  Status = EFI_ABORTED;
   Print(L"SH_EXTRACT_OK value=%u\r\n", Before);
   if (Verify) {
     Print(L"SH_RESTORED_PERSISTENCE_OK\r\n");
@@ -132,16 +170,24 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
     FreePool(Wrong);
     Progress = NULL;
     Rejected = Routing->RouteConfig(Routing, Response, &Progress);
-    if (!EFI_ERROR(Rejected) || EFI_ERROR(ReadSample(Routing, Request, &After)) || After != Before) goto Done;
+    if (!EFI_ERROR(Rejected) || EFI_ERROR(ReadSample(Routing, DevicePath, Request, &After)) || After != Before) goto Done;
     Print(L"SH_ROUTE_REJECT_OK\r\n");
   }
   // Act: route one known fixture byte (not a raw EFI variable write).
   UnicodeSPrint(Response, sizeof(Response), L"%s&VALUE=%02x", Request, (UINT32)Proposed);
   Progress = NULL;
-  if (EFI_ERROR(Routing->RouteConfig(Routing, Response, &Progress)) ||
-      Progress == NULL || *Progress != 0) goto Done;
+  Status = Routing->RouteConfig(Routing, Response, &Progress);
+  if (EFI_ERROR(Status)) {
+    Print(L"SH_LAB RouteConfig failed: %r\r\n", Status);
+    goto Done;
+  }
+  Status = EFI_ABORTED;
+  if (Progress == NULL || *Progress != 0) {
+    Print(L"SH_LAB incomplete RouteConfig progress\r\n");
+    goto Done;
+  }
   // Assert immediate readback.
-  if (EFI_ERROR(ReadSample(Routing, Request, &After)) || After != Proposed) goto Done;
+  if (EFI_ERROR(ReadSample(Routing, DevicePath, Request, &After)) || After != Proposed) goto Done;
   Print(L"SH_ROUTE_OK before=%u after=%u\r\n", Before, After);
   Status = EFI_SUCCESS;
 Done:
