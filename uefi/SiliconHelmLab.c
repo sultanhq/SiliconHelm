@@ -63,13 +63,24 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   EFI_STATUS Status = EFI_ABORTED;
   UINT8 Before = 0, After = 0, Expected = 0, Proposed = 0;
   BOOLEAN Verify = FALSE;
-  if (EFI_ERROR(CheckMarker())) return EFI_ACCESS_DENIED;
+  Status = CheckMarker();
+  if (EFI_ERROR(Status)) {
+    Print(L"SH_LAB marker rejected: %r\r\n", Status);
+    return Status;
+  }
+  Status = EFI_ABORTED;
   if (EFI_ERROR(gBS->HandleProtocol(ImageHandle, &gEfiShellParametersProtocolGuid, (VOID **)&Args)) ||
-      Args == NULL || Args->Argc != 2) return EFI_INVALID_PARAMETER;
+      Args == NULL || Args->Argc != 2) {
+    Print(L"SH_LAB invalid arguments\r\n");
+    return EFI_INVALID_PARAMETER;
+  }
   if (StrCmp(Args->Argv[1], L"change") == 0) { Expected = 18; Proposed = 19; }
   else if (StrCmp(Args->Argv[1], L"restore") == 0) { Expected = 19; Proposed = 18; }
   else if (StrCmp(Args->Argv[1], L"verify") == 0) { Expected = 18; Verify = TRUE; }
-  else return EFI_INVALID_PARAMETER;
+  else {
+    Print(L"SH_LAB unknown phase\r\n");
+    return EFI_INVALID_PARAMETER;
+  }
   if (EFI_ERROR(gBS->LocateProtocol(&gEfiHiiDatabaseProtocolGuid, NULL, (VOID **)&Db)) || Db == NULL ||
       EFI_ERROR(gBS->LocateProtocol(&gEfiHiiConfigRoutingProtocolGuid, NULL, (VOID **)&Routing)) || Routing == NULL) goto Done;
   Handles = HiiGetHiiHandles(&SampleGuid);

@@ -19,13 +19,15 @@ cp "$guest/usr/share/OVMF/OVMF_VARS_4M.fd" "$work/vars.fd"
 code=$guest/usr/share/OVMF/OVMF_CODE_4M.fd
 for phase in change restore verify; do
   # Marker exists only in this disposable VM. No marker creation on host.
-  printf '%s\r\n' 'fs0:' 'load fs0:\DriverSample.efi' 'setvar SiliconHelmLab -guid 60dacb02-27c1-4fa7-abe3-6ffbe83f754b -nv -bs =H53584c41423436' 'fs0:\SiliconHelm.efi' "fs0:\SiliconHelmLab.efi $phase" 'reset -s' > "$esp/startup.nsh"
+  printf '%s\r\n' 'fs0:' 'load fs0:\DriverSample.efi' 'setvar SiliconHelmLab -guid 60dacb02-27c1-4fa7-abe3-6ffbe83f754b -nv -bs =H53484c41423436' 'fs0:\SiliconHelm.efi' "fs0:\SiliconHelmLab.efi $phase" 'reset -s' > "$esp/startup.nsh"
   timeout --foreground -k 10 600 qemu-system-x86_64 -machine q35 -accel tcg -cpu max \
     -nodefaults -no-user-config -no-reboot -display none -sandbox on -m 1024 -smp 2 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" \
     -drive "if=pflash,format=raw,unit=1,file=$work/vars.fd" \
     -drive "if=virtio,format=raw,readonly=on,file=fat:$esp" \
     -serial "file:$out/$phase.log" </dev/null
+  # Preserve the actual guest console in the job log even when an assertion fails.
+  cat "$out/$phase.log"
   # Do not accept command echoes or a successful VM exit as proof.
   grep -F 'SH_DISCOVERY_OK' "$out/$phase.log"
   grep -Ei 'FormSet .* in package ' "$out/$phase.log"
