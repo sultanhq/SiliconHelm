@@ -60,6 +60,21 @@ def condition_status(conditions):
     return 'no active supported literal condition'
 
 
+def unsigned_bounds(b):
+    # EFI_IFR_NUMERIC header: 13-byte question header including opcode,
+    # numeric Flags at offset 13; MINMAXSTEP_DATA uses the selected width.
+    # Only standard unsigned decimal flags; reject vendor/reserved encodings.
+    if len(b)<14 or b[13]&0xfc!=0x10:
+        return None
+    size=1<<(b[13]&3)
+    if len(b)<14+3*size:
+        return None
+    lo,hi,step=[int.from_bytes(b[14+i*size:14+(i+1)*size],'little') for i in range(3)]
+    if lo>hi:
+        return None
+    return {'min':lo,'max':hi,'step':step}
+
+
 def forms(data,package,base):
     pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None
     while pos<len(data):
@@ -93,6 +108,7 @@ def forms(data,package,base):
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
                 active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
+                if op==7: active['numeric_bounds']=unsigned_bounds(b)
                 local.append(active)
                 if not scoped: active=None
             elif op==0x09 and active is not None and length>=6:

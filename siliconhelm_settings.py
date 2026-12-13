@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Curated, read-only catalogue navigation; names are not write identities."""
 import re
+import siliconhelm_evidence as evidence
 
 GROUPS = {
     'CPU configuration': (
@@ -57,6 +58,98 @@ def catalogue(rows):
                 items.append({'label': label, 'variants': matches})
         result[group] = items
     return result
+
+
+def visible_catalogue(rows, show_advanced=False, hardware=None):
+    result=catalogue(rows)
+    for group,items in result.items():
+        visible=[]
+        for item in items:
+            all_rows=item['variants']
+            if not show_advanced:
+                if hardware_note(item['label'],hardware)=='Unsupported by identified CPU':
+                    continue
+                kept=[r for r in all_rows if r.get('evidence_state')!='suppressed']
+                if not kept:
+                    continue
+                item={**item,'variants':kept,'hidden_count':len(all_rows)-len(kept)}
+            visible.append(item)
+        result[group]=visible
+    return result
+
+
+def preferred_variant(item):
+    variants=item['variants']
+    if len(variants)==1:
+        return variants[0]
+    eligible=[r for r in variants if r.get('evidence_state')=='selectable candidate']
+    if len(eligible)==1 and all(r is eligible[0] or r.get('evidence_state') in evidence.BLOCKED for r in variants):
+        return eligible[0]
+    return None
+
+
+def stored_value(item):
+    values=list(dict.fromkeys(evidence.answer_parts(r)[0] for r in item['variants']))
+    return values[0] if len(values)==1 else 'Mixed stored values'
+
+
+def pending_value(item, proposals):
+    values=[proposals[r['row']]['proposed'] for r in item['variants'] if r['row'] in proposals]
+    return ', '.join(values) if values else ''
+
+
+def status(item):
+    variants=item['variants']
+    if len(variants)>1:
+        return f'{len(variants)} variants'
+    row=variants[0]; state=row.get('evidence_state','unknown')
+    if state=='unknown' and row.get('extended_backend'):
+        return 'Callback' if 'CALLBACK' in (row['question'].get('flags') or []) else 'Unresolved'
+    return {'unknown':'','selectable candidate':'Candidate'}.get(state,state)
+
+
+def hardware_context(board, cpuinfo, dimms):
+    # Deliberately limited verified profile; do not extrapolate by generation.
+    models=set(re.findall(r'^model name[ \t]*:[ \t]*(.+)$',cpuinfo or '',re.M))
+    known=bool(models) and all(re.fullmatch(r'Intel\(R\) Core\(TM\) i3-10100 CPU @ [0-9.]+GHz',m.strip()) for m in models)
+    platform=known and (board.get('board_name') or '').strip() in ('H410M-A PRO (MS-7C89)','H410M-A PRO','MS-7C89') and 'micro-star' in (board.get('board_vendor') or '').casefold()
+    speeds={d.get('Configured Memory Speed') for d in dimms}
+    speed=next(iter(speeds)) if len(speeds)==1 else None
+    if not speed or not re.fullmatch(r'[0-9]+ MT/s',speed):
+        speed=None
+    return {'known_cpu':known,'memory_limit':2666 if platform else None,'memory_speed':speed}
+
+
+def hardware_note(label,hardware):
+    hardware=hardware or {}
+    if label=='Turbo Boost Max 3.0' and hardware.get('known_cpu'):
+        return 'Unsupported by identified CPU'
+    if label in ('DRAM frequency','Maximum memory frequency') and hardware.get('memory_limit'):
+        return f"Published platform ceiling: {hardware['memory_limit']} MT/s; not a stability guarantee"
+    return ''
+
+
+def option_note(label,option,hardware):
+    limit=(hardware or {}).get('memory_limit')
+    if label not in ('DRAM frequency','Maximum memory frequency') or not limit:
+        return ''
+    m=re.fullmatch(r'(?:DDR4-)?([0-9]+)(?:\s+\([^)]*\))?',option.strip())
+    if m and int(m[1])>limit and int(m[1])!=2667:
+        return 'Above published platform ceiling'
+    return ''
+
+
+def effective(label,hardware,packages):
+    if label in ('DRAM frequency','Maximum memory frequency','Adjusted DRAM frequency (reported)'):
+        return (hardware or {}).get('memory_speed') or 'Unavailable'
+    key={'Long-duration power limit (PL1)':'long_term','Short-duration power limit (PL2)':'short_term','Long-duration time window':'long_term'}.get(label)
+    if key and len(packages)==1:
+        limit=next(iter(packages.values())).get('limits',{}).get(key,{})
+        field='seconds' if label=='Long-duration time window' else 'watts'
+        value=limit.get(field)
+        if isinstance(value,(int,float)):
+            return f'{value:g} '+('s' if field=='seconds' else 'W')
+    return 'Unavailable'
 
 
 def summary(item):

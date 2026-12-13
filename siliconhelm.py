@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.3'
+VERSION = '0.4.4'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
