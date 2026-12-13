@@ -103,3 +103,21 @@ class ConfigurationTests(unittest.TestCase):
         # Act / Assert
         self.assertTrue(c.preflight(raw,GUID,1,'10','15')['value_checks_passed'])
         self.assertFalse(c.preflight(raw,GUID,1,'10','16')['value_checks_passed'])
+
+
+    def test_preflight_distinguishes_annotated_answer_and_inspection_only_option(self):
+        # Arrange - matching displayed answer and exact filtered inspection option,
+        # but the live firmware condition and callback remain unresolved.
+        answer='Auto <selectable or grayed-out: missing <ValueUnavailable: SystemAccess>>'
+        raw=rows(q(answer=answer,flags=['CALLBACK','RESET_REQUIRED']))
+        rec={'guid':GUID,'question_id':1,'identity_unique':True,'kind':'OneOf',
+             'flags':16,'store':{'type':'buffer'}}
+        e.annotate(raw,raw,[rec],enhanced=True)
+        # Act
+        plan=c.preflight(raw,GUID,1,'Auto','2400')
+        # Assert
+        self.assertIn('Expected value matches displayed answer, but live answer has unresolved or restrictive firmware annotations',plan['blockers'])
+        self.assertIn('Proposed option is observed for inspection only; configuration eligibility is not corroborated',plan['blockers'])
+        self.assertEqual(plan['recovery']['original_observed_answer'],answer)
+        self.assertFalse(plan['value_checks_passed'])
+        self.assertFalse(plan['write_allowed'])

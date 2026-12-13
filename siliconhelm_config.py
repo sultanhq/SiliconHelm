@@ -95,8 +95,12 @@ def preflight(rows, guid, question_id, expected, proposed):
     problems=[]
     if assessment['classification']!='EFI storage candidate':
         problems.append(assessment['reason'])
+    displayed,annotation=evidence.answer_parts(row)
     if q['answer']!=expected:
-        problems.append('Expected stored answer does not match unannotated live answer')
+        if annotation and displayed==expected:
+            problems.append('Expected value matches displayed answer, but live answer has unresolved or restrictive firmware annotations')
+        else:
+            problems.append('Expected stored answer does not exactly match the live answer')
     if proposed==expected:
         problems.append('Proposed value is unchanged')
     n=row.get('direct_native',{})
@@ -107,7 +111,10 @@ def preflight(rows, guid, question_id, expected, proposed):
             problems.append(str(exc))
     elif n.get('kind')=='OneOf':
         if proposed not in row.get('filtered_options',[]):
-            problems.append('Proposed option is not corroborated by filtered discovery')
+            if proposed in row.get('inspection_options',[]):
+                problems.append('Proposed option is observed for inspection only; configuration eligibility is not corroborated')
+            else:
+                problems.append('Proposed option is not an exact corroborated configuration choice')
     else:
         problems.append('Unsupported or unverified native question type')
     return {'mode':'read-only preflight','assessment':assessment,'expected':expected,
