@@ -1,0 +1,59 @@
+name: Virtual firmware lab
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ovmf-hii:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: siliconhelm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: linuxboot/uefisettings
+          ref: 2c8449282bc07207b507a07b946e9746243fa103
+          persist-credentials: false
+          path: upstream
+      - name: Prepare disposable upstream scenario
+        run: python3 siliconhelm/lab/prepare.py upstream
+      - name: Install upstream QEMU dependencies
+        working-directory: upstream
+        run: |
+          sudo apt-get update
+          xargs --arg-file=tests/qemu/ubuntu-packages sudo apt-get install --yes
+      - name: Select usable virtual CPU accelerator
+        run: |
+          set -eu
+          qemu-system-x86_64 --version
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] &&
+             printf 'quit\n' | timeout 20 qemu-system-x86_64 -machine q35 -accel kvm -cpu host -nodefaults -display none -S -monitor stdio; then
+            echo 'Using KVM'
+          else
+            echo 'KVM unavailable to runner; using TCG software emulation'
+            python3 siliconhelm/lab/prepare.py upstream --tcg
+          fi
+      - name: Install pinned upstream toolchain
+        working-directory: upstream
+        run: make setup
+      - name: Write, reboot, restore and reboot in virtual firmware
+        working-directory: upstream
+        run: |
+          export RUSTUP_TOOLCHAIN=1.93.1
+          tests/qemu/run.sh x86_64 hii
+      - name: Upload virtual guest logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: virtual-firmware-lab
+          path: upstream/target/qemu-test/*/*/*/*.log
+          if-no-files-found: warn
+          retention-days: 14
