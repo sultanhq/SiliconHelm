@@ -30,10 +30,17 @@ jobs:
         run: |
           sudo apt-get update
           xargs --arg-file=tests/qemu/ubuntu-packages sudo apt-get install --yes
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
+      - name: Select usable virtual CPU accelerator
+        run: |
+          set -eu
+          qemu-system-x86_64 --version
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] &&
+             printf 'quit\n' | timeout 20 qemu-system-x86_64 -machine q35 -accel kvm -cpu host -nodefaults -display none -S -monitor stdio; then
+            echo 'Using KVM'
+          else
+            echo 'KVM unavailable to runner; using TCG software emulation'
+            python3 siliconhelm/lab/prepare.py upstream --tcg
+          fi
       - name: Install pinned upstream toolchain
         working-directory: upstream
         run: make setup

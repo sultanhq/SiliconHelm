@@ -30,6 +30,10 @@ and verify that restoration persists. The lab intentionally uses the upstream
 guest test harness, not a live SiliconHelm write implementation. Its upstream
 tests include restricted-state and negative cases inside disposable firmware.
 No physical hardware writes are authorized by success.
+The hosted runner probes KVM availability before booting. If KVM is absent or
+unusable, the disposable x86_64 normal-boot runner uses TCG software emulation
+and a longer per-boot timeout. Both paths must execute the same five guest
+boots and assertions; unavailable acceleration never marks a guest test passed.
 
 ## Read-only preflight and future apply gate
 

@@ -63,7 +63,37 @@ def prepare(root):
     scenario.write_text(''.join(lines))
 
 
+def tcg_runner(source):
+    """Change only the x86_64 normal-boot accelerator and guest timeout."""
+    original='qemu=(qemu-system-x86_64 -machine q35 -accel kvm -cpu host)'
+    replacement='qemu=(qemu-system-x86_64 -machine q35 -accel tcg -cpu max)'
+    timeout='timeout --foreground -k 10 120 "${boot_qemu[@]}"'
+    if source.count(original)!=1 or source.count(timeout)!=1:
+        raise ValueError('Unexpected pinned QEMU runner structure')
+    return source.replace(original,replacement).replace(
+        timeout,'timeout --foreground -k 10 600 "${boot_qemu[@]}"')
+
+
+def enable_tcg(root):
+    root=Path(root).resolve()
+    if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()!=PIN:
+        raise ValueError('Unexpected upstream revision')
+    runner=root/'tests/qemu/run.sh'
+    # Only modify the disposable upstream checkout; reject other modifications
+    # to the runner and require the already-prepared restoration scenario.
+    original=subprocess.check_output(['git','-C',str(root),'show','HEAD:tests/qemu/run.sh'],text=True)
+    if runner.read_text()!=original:
+        raise ValueError('Unexpected modifications to upstream QEMU runner')
+    scenario=(root/'tests/qemu/scenarios.tsv').read_text()
+    if 'hii,hii_write,hii_persistence,siliconhelm_restore,siliconhelm_restored' not in scenario:
+        raise ValueError('Prepare disposable restoration scenario first')
+    runner.write_text(tcg_runner(original))
+
+
 if __name__=='__main__':
-    if len(sys.argv)!=2:
-        raise SystemExit('usage: python3 lab/prepare.py DISPOSABLE_UPSTREAM_CHECKOUT')
-    prepare(sys.argv[1])
+    if len(sys.argv)==2:
+        prepare(sys.argv[1])
+    elif len(sys.argv)==3 and sys.argv[2]=='--tcg':
+        enable_tcg(sys.argv[1])
+    else:
+        raise SystemExit('usage: python3 lab/prepare.py DISPOSABLE_UPSTREAM_CHECKOUT [--tcg]')
