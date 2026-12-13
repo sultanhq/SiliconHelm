@@ -21,8 +21,11 @@ jobs:
         run: python3 -m compileall -q .
       - name: Run unit tests
         run: python3 -m unittest discover -v
-      - name: Check installer shell syntax
-        run: sh -n install.sh
+      - name: Check installer executable bit and shell syntax
+        run: |
+          test -x install.sh
+          test "$(git ls-files -s install.sh | cut -d ' ' -f 1)" = 100755
+          sh -n install.sh
       - name: Check application version
         run: python3 siliconhelm.py --version
       - name: Verify tracked source archive
