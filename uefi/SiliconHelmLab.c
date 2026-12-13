@@ -104,8 +104,29 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   if (Access->Callback(Access, EFI_BROWSER_ACTION_DEFAULT_STANDARD, 0xeeee,
                        EFI_IFR_TYPE_NUM_SIZE_8, &CallbackValue, &ActionRequest) != EFI_UNSUPPORTED) goto Done;
   Print(L"SH_CALLBACK_REJECT_OK\r\n");
+  // Reject a request for an unknown store GUID; confirm it did not mutate
+  // the original fixture. This is a routing rejection, not a promise that
+  // every DriverSample field enforces IFR ranges inside RouteConfig.
+  {
+    EFI_GUID Unknown = {0x57e52934,0x34ad,0x4a93,{0x9b,0x70,0x47,0x66,0x88,0x5e,0x21,0x34}};
+    EFI_STRING Wrong = HiiConstructConfigHdr(&Unknown, L"MyIfrNVData", Driver);
+    EFI_STATUS Rejected;
+    if (Wrong == NULL || StrLen(Wrong) > 400) {
+      if (Wrong != NULL) FreePool(Wrong);
+      goto Done;
+    }
+    UnicodeSPrint(Response, sizeof(Response), L"%s&OFFSET=%04x&WIDTH=0001&VALUE=%02x",
+                  Wrong, (UINT32)OFFSET_OF(DRIVER_SAMPLE_CONFIGURATION, HowOldAreYouInYears),
+                  (UINT32)Proposed);
+    FreePool(Wrong);
+    Progress = NULL;
+    Rejected = Routing->RouteConfig(Routing, Response, &Progress);
+    if (!EFI_ERROR(Rejected) || EFI_ERROR(ReadSample(Routing, Request, &After)) || After != Before) goto Done;
+    Print(L"SH_ROUTE_REJECT_OK\r\n");
+  }
   // Act: route one known fixture byte (not a raw EFI variable write).
   UnicodeSPrint(Response, sizeof(Response), L"%s&VALUE=%02x", Request, (UINT32)Proposed);
+  Progress = NULL;
   if (EFI_ERROR(Routing->RouteConfig(Routing, Response, &Progress)) ||
       Progress == NULL || *Progress != 0) goto Done;
   // Assert immediate readback.

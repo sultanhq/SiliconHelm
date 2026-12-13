@@ -1,7 +1,8 @@
 # Native UEFI bridge (0.4.6)
 
 The hardware-facing x86-64 application inventories HII package lists and maps
-each to its associated driver and ConfigAccess method availability. It never
+each to its associated driver and ConfigAccess method availability. It also
+reports bounded IFR form-set GUIDs associated with each package list. It never
 calls arbitrary vendor ExtractConfig, RouteConfig or Callback methods, never
 changes EFI variables, and does not modify boot configuration. Package GUIDs
 are package-list identities, not form-set or question identities. Method
@@ -11,7 +12,8 @@ The separately compiled **lab-only** binary targets the pinned EDK2 DriverSample
 fixture and requires the disposable lab marker. It uses ConfigRouting
 ExtractConfig and RouteConfig to read and alter one fixture field. It calls the
 documented standard-default callback on question 0x1240, checks rejection of
-an unknown question, and verifies restoration after reboot. These are genuine
+an unknown question and an unknown configuration-store GUID, verifies no
+fixture mutation on routing rejection, and verifies restoration after reboot. These are genuine
 protocol calls, not proof of a complete browser change/submit lifecycle.
 The lab marker is a guard against accidental use, not authentication.
 Never copy the lab executable to physical hardware; it is not published as an

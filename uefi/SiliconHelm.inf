@@ -18,6 +18,7 @@
   UefiBootServicesTableLib
   UefiLib
   MemoryAllocationLib
+  BaseMemoryLib
 
 [Protocols]
   gEfiHiiDatabaseProtocolGuid

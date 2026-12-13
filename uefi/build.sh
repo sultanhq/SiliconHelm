@@ -17,7 +17,16 @@ make -C BaseTools/Source/C -j "$jobs"
 mkdir -p MdeModulePkg/Application/SiliconHelm
 if [[ $mode == discovery ]]; then name=SiliconHelm; else name=SiliconHelmLab; fi
 cp "$src/$name.c" "$src/$name.inf" MdeModulePkg/Application/SiliconHelm/
-sed -i "/^\[Components\]$/a\  MdeModulePkg/Application/SiliconHelm/$name.inf" MdeModulePkg/MdeModulePkg.dsc
+python3 - "$name" <<'PY'
+from pathlib import Path
+import sys
+path = Path("MdeModulePkg/MdeModulePkg.dsc")
+source = path.read_text()
+anchor = "[Components]\n"
+if source.count(anchor) != 1:
+    raise SystemExit("Unexpected pinned EDK2 DSC component section")
+path.write_text(source.replace(anchor, anchor + "  MdeModulePkg/Application/SiliconHelm/" + sys.argv[1] + ".inf\n"))
+PY
 # Normalize compiler ISA to baseline x86-64, like the upstream fixture build.
 cat >>MdeModulePkg/MdeModulePkg.dsc <<'EOF'
 
