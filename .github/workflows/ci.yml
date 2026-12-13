@@ -26,6 +26,9 @@ jobs:
           test -x install.sh
           test "$(git ls-files -s install.sh | cut -d ' ' -f 1)" = 100755
           sh -n install.sh
+          test -x uefi/build.sh && test -x uefi/run.sh
+          bash -n uefi/build.sh uefi/run.sh
+          bash -n uefi/run.sh
       - name: Check application version
         run: python3 siliconhelm.py --version
       - name: Verify tracked source archive
