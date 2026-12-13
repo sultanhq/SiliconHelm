@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Conservative configuration-path assessment, never a write or apply plan."""
+from collections import Counter
+from pathlib import Path
+import tempfile
+import siliconhelm
+import siliconhelm_evidence as evidence
+import siliconhelm_firmware as firmware
+import siliconhelm_native as native
+
+
+def classify(row, *, simulated=False, offline=False):
+    q=row['question']
+    n=row.get('direct_native',{})
+    flags=q.get('flags',[])
+    key=evidence.identity(q)
+    state=row.get('evidence_state','unknown')
+    store=n.get('store') or {}
+    result={'name':q['name'],'question_id':key[1] if key else None,
+            'form_set_guid':key[0] if key else None,
+            'stored':evidence.answer_parts(row)[0],
+            'state':state,'flags':flags,'native_kind':n.get('kind'),
+            'storage_type':store.get('type'),'reset_required':isinstance(flags,list) and 'RESET_REQUIRED' in flags,
+            'simulated':simulated,'offline':offline,'write_allowed':False,
+            'configuration_supported':False}
+    def decision(kind,reason):
+        return {**result,'classification':kind,'reason':reason}
+    if simulated or offline:
+        return decision('inspection only','Simulated or offline observation is not live configuration evidence')
+    if not row.get('extended_backend') or key is None:
+        return decision('unverified backend','Extended live discovery and a valid native identifier are required')
+    if not isinstance(flags,list) or any(not isinstance(f,str) for f in flags):
+        return decision('unknown flags','Firmware flags could not be interpreted')
+    if state in evidence.BLOCKED or 'READ_ONLY' in flags:
+        return decision('blocked','Firmware reports a restricted setting')
+    if 'CALLBACK' in flags:
+        return decision('firmware callback','Vendor callback execution and configuration routing are not established')
+    if state!='selectable candidate':
+        return decision('unresolved applicability','Normal discovery did not establish selectable state')
+    if not n.get('identity_unique') or evidence.native_identity(n)!=key:
+        return decision('unverified native identity','Unique native record correlation is missing')
+    if set(flags)-{'RESET_REQUIRED'} or type(n.get('flags')) is not int or n['flags'] & ~0x10:
+        return decision('unverified flags','Other question flags require independent interpretation')
+    if store.get('type')!='EFI buffer':
+        return decision('unverified storage','Buffer/name-value or missing storage requires independent protocol evidence')
+    if n.get('kind')=='Numeric':
+        if evidence.numeric_bounds(row) is None:
+            return decision('unverified value','Numeric range or stored value is not corroborated')
+    elif n.get('kind')=='OneOf':
+        opts=row.get('filtered_options',[])
+        if q['answer'] not in opts or len(opts)<2:
+            return decision('unverified value','Filtered alternatives or current value are not corroborated')
+    else:
+        return decision('unverified type','Only numeric and enum candidates are assessed in this release')
+    return decision('EFI storage candidate','Runtime access, storage layout, backend write semantics and recovery still require validation')
+
+
+def collect_assessment(name=None):
+    # Only the same trusted read commands as the existing TUI. No apply API.
+    from siliconhelm_tui import parse_hii
+    raw,_,warning,filtered=firmware.collect_enhanced()
+    rows=parse_hii(raw)
+    records=[]
+    notes=[warning] if warning else []
+    try:
+        with tempfile.TemporaryDirectory(prefix='siliconhelm-assess-') as tmp:
+            path=Path(tmp)/'hiidb.bin'
+            siliconhelm.checked(str(firmware.trusted_backend()),'hii','extract-db',str(path),timeout=120)
+            records=native.read_file(path)
+    except (siliconhelm.SiliconHelmError,OSError,ValueError) as exc:
+        notes.append('Native extraction unavailable: '+str(exc))
+    evidence.annotate(rows,parse_hii(filtered) if filtered is not None else [],records,enhanced=filtered is not None)
+    results=[classify(r) for r in rows if name is None or name.casefold() in r['question']['name'].casefold()]
+    return {'mode':'read-only assessment','write_allowed':False,'board':siliconhelm.identity(),
+            'notes':notes,'counts':dict(Counter(r['classification'] for r in results)),
+            'questions':results}

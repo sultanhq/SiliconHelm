@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.4'
+VERSION = '0.4.5'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -200,6 +200,7 @@ def main(argv=None):
     p=subs.add_parser('watch',help='Live JSON monitoring (no writes)'); p.add_argument('--interval',type=float,default=2)
     subs.add_parser('memory',help='Read DMI and SPD memory configuration')
     b=subs.add_parser('bios',help='Firmware discovery and guarded controls').add_subparsers(dest='action',required=True)
+    a=b.add_parser('assess',help='Read-only configuration assessment; no apply capability'); a.add_argument('--name',help='Case-insensitive name substring');
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
@@ -210,6 +211,9 @@ def main(argv=None):
                 show(status(args.interval))
                 if args.command=='status': break
         elif args.command=='memory': show(memory())
+        elif args.action=='assess':
+            import siliconhelm_config
+            show(siliconhelm_config.collect_assessment(args.name))
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())

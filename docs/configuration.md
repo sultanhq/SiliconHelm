@@ -1,0 +1,48 @@
+# Configuration design (v0.4.5)
+
+## Scope and safety boundary
+
+No new live HII write path, apply command or raw EFI variable mutation.
+Existing unrelated fwupd/runtime controls are unchanged. All assessment results
+are informational; even an EFI storage candidate is not a supported write.
+Normal discovery never assumes AMI administrator access.
+
+## Evidence and configuration routes
+
+- LinuxBoot provides read-only HII discovery and an existing setter for supported
+  runtime variables. Its setter must enforce its own restrictions. It is not
+  a substitute for firmware callbacks or a validated recovery mechanism.
+- AMI's DRAM Frequency question is callback-marked and its applicability depends
+  on SystemAccess; a Linux root session cannot establish the firmware session.
+  The pinned upstream shell implementation also does not execute CallBack().
+- UEFI HII Config Access / Config Routing and the firmware setup browser are
+  boot-services interfaces. Vendor-specific callbacks may require browser state,
+  dependent settings and validation. No direct offset patch or assumed access
+  bypass is a supported route.
+- Other storage candidates still require runtime access, unambiguous storage
+  layout, backend validation, appropriate operating range, and recovery evidence.
+
+## Virtual lab
+
+The pinned upstream HII scenario runs its DriverSample read, write and persistence
+tests, then two additional guest boots restore the numeric fixture from 243 to 18
+and verify that restoration persists. The lab intentionally uses the upstream
+guest test harness, not a live SiliconHelm write implementation. Its upstream
+tests include restricted-state and negative cases inside disposable firmware.
+No physical hardware writes are authorized by success.
+
+## Future preflight gate (not implemented as an apply path)
+
+Require independently verified hardware/backend compatibility, an exact current
+value and unique formset/question identity, supported storage and callback
+semantics, a known-safe value, fresh state and explicit confirmation. Refuse
+unknown or changing evidence. Record original value and a restoration method,
+verify immediately and after reboot. A catalogue snapshot is not an NVRAM backup.
+A failed POST can prevent SSH and any software rollback; require verified
+physical/out-of-band recovery before any real hardware trial. Avoid multi-variable
+transactions until partial failure and recovery are tested.
+
+References:
+- https://github.com/linuxboot/uefisettings/tree/2c8449282bc07207b507a07b946e9746243fa103/tests/qemu
+- https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/README.md
+- https://uefi.org/specs/UEFI/2.11/35_HII_Configuration_Processing_and_Browser_Protocol.html

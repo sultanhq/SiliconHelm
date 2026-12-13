@@ -20,6 +20,7 @@ import siliconhelm_controls as controls
 import siliconhelm_native as native
 import siliconhelm_settings as settings
 import siliconhelm_evidence as evidence
+import siliconhelm_config as config
 import textwrap
 
 
@@ -559,7 +560,10 @@ class UI:
             level=getattr(self,'access_level',None)
             provenance=['SIMULATION: assumed '+level+' access; inspection only'] if level else []
             diagnostics=['','Condition: '+annotation] if annotation else []
+            assessment=config.classify(row,simulated=bool(level),offline=getattr(self,'offline',True))
             self.detail(item['label'],provenance+[f'#{row["row"]} {q["name"].strip()}', 'Stored: '+stored, 'Options: '+count,str(q.get('help','')),
+                'Configuration path: '+assessment['classification'],
+                'Configuration blocker: '+assessment['reason'],
                 'Backend state: '+row.get('evidence_state','unknown'),
                 'Native identity: '+str((n.get('guid'),n.get('question_id'))) if n else 'Native identity unverified',
                 'Effective: '+settings.effective(item['label'],getattr(self,'hardware',{}),{} if getattr(self,'offline',True) else self.monitor.packages),

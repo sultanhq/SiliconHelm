@@ -153,3 +153,23 @@ Check for valid nonempty JSON and verify all records have `write_allowed: false`
 SiliconHelm is free software licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE). It is provided without warranty to the extent permitted by applicable law, including no implied warranty of merchantability or fitness for a particular purpose.
 
 See [third-party notices](THIRD_PARTY_NOTICES.md), [security policy](SECURITY.md) and [contributing guidelines](CONTRIBUTING.md). This remains a draft development release.
+
+
+## v0.4.5 — configuration assessment and virtual firmware lab
+
+`sudo siliconhelm bios assess --name 'DRAM Frequency'` reports the observed
+configuration path, native identifiers, stored answer, flags and blockers
+without attempting a write. Omit the filter for a private full catalogue;
+firmware metadata can be sensitive. The same assessment is shown in curated
+setting inspection. Results are diagnostic, never authorization. Even a
+runtime EFI storage candidate has not been verified writable. AMI buffer
+stores and callbacks require separate vendor/protocol evidence; an assumed
+access level is not firmware authentication.
+
+The pinned upstream LinuxBoot revision
+`2c8449282bc07207b507a07b946e9746243fa103` includes QEMU/OVMF HII tests.
+The **Virtual firmware lab** workflow extends its HII scenario with a
+numeric restoration and further reboot check. Writes are made only by the
+upstream guest CLI on disposable virtual NVRAM; no host firmware access or
+SiliconHelm HII apply command is introduced. The lab is not proof of
+compatibility with AMI firmware. See [configuration design](docs/configuration.md).
