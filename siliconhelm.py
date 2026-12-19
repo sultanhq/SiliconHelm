@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.8.1'
+VERSION = '0.4.9'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -211,6 +211,8 @@ def main(argv=None):
     p=a.add_parser('diff'); p.add_argument('before'); p.add_argument('after')
     p=a.add_parser('baseline'); p.add_argument('label'); p.add_argument('--confirm-healthy',action='store_true')
     a.add_parser('status'); a.add_parser('drift')
+    p=a.add_parser('boot-check', help='Run read-only boot comparison'); p.add_argument('--journal',action='store_true')
+    a.add_parser('boot-status', help='Read private last boot report')
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
@@ -233,7 +235,11 @@ def main(argv=None):
             if result['hii']['state']=='unavailable': return 2
         elif args.action=='snapshot':
             import siliconhelm_snapshot
-            show(siliconhelm_snapshot.command(args))
+            result = siliconhelm_snapshot.command(args)
+            if args.snapshot_action == 'boot-check' and args.journal:
+                print(('<4>' if result['severity'] == 'warning' else '<5>') + json.dumps(result))
+            else:
+                show(result)
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())

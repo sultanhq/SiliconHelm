@@ -263,8 +263,8 @@ blocks baseline designation and drift comparison. Starting in v0.4.8.1, a
 missing DIMM part number can instead use a unique, non-placeholder 8-digit
 hex SMBIOS serial with known rank; only a machine-scoped pseudonymous digest
 is retained, never the raw serial. This is an advisory firmware-reported
-identity, not proof of authenticity. Recapture snapshots after upgrading. Live RAPL settings are intentionally not mixed into stored-answer
-snapshots. A broad change of at least five comparable entries and half of a
+identity, not proof of authenticity. Recapture snapshots after changing the hardware identity scheme. Live RAPL
+settings are intentionally not mixed into stored-answer snapshots. A broad change of at least five comparable entries and half of a
 complete selected scope raises a possible reset advisory, not proof of a reset.
 No restore tokens or raw EFI-variable blobs are saved. Treat snapshots and
 their output as private; do not commit them. Retain off-host backups securely.
@@ -275,3 +275,43 @@ inputs. No mutable VM NVRAM or test result is cached. Both EFI apps use one
 EDK2 checkout/BaseTools build; every ready-for-review PR still runs all virtual boot and
 restoration tests. Cold/warm hosted timings must be measured before claiming
 a speed improvement.
+
+
+## v0.4.9 — opt-in boot-time BIOS observation
+
+After capturing and explicitly confirming a healthy baseline on the current
+hardware, run a read-only comparison without rebooting:
+
+```sh
+sudo python3 siliconhelm.py bios snapshot boot-check
+sudo python3 siliconhelm.py bios snapshot boot-status
+```
+
+Install the reviewed source and optionally enable the systemd timer:
+
+```sh
+sudo sh install.sh
+sudo systemctl daemon-reload
+sudo systemctl start siliconhelm-boot-check.service
+sudo siliconhelm bios snapshot boot-status
+sudo systemctl enable --now siliconhelm-boot-check.timer
+sudo journalctl -u siliconhelm-boot-check.service -n 20 --no-pager
+```
+
+Installation does **not** enable or start the checker. The timer runs once
+approximately two minutes after each Linux boot, rather than holding up boot.
+Enabling the timer on an already-running host may trigger it immediately. The
+service needs an existing private recovery directory (created by snapshot CLI),
+the trusted HII read backend and an operator-confirmed baseline. Stop future
+checks with `sudo systemctl disable --now siliconhelm-boot-check.timer`.
+
+The latest private report records boot identity, baseline identity, comparison
+and advisory status; journal entries contain only counts/status, never setting
+values. A stale report, interrupted check, absent/invalid baseline, unreadable
+firmware, hardware mismatch, reduced coverage or actual drift must not be
+treated as confirmation of health. A partial baseline can match all previously
+comparable entries while other settings remain unknown. Broad observed drift
+warns when at least five and at least half of baseline-comparable settings
+actually differ; partial coverage never asserts a CMOS reset. No automatic
+baseline promotion, firmware changes, restore, reboot, service health or POST
+guarantee is provided. The timer is a boot observation, not a recovery service.

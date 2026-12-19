@@ -1,0 +1,10 @@
+[Unit]
+Description=Run SiliconHelm BIOS observation after Linux startup
+
+[Timer]
+OnBootSec=2min
+AccuracySec=10s
+Unit=siliconhelm-boot-check.service
+
+[Install]
+WantedBy=timers.target

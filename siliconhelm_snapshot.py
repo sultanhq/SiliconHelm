@@ -304,9 +304,26 @@ def load(root, name):
     return validate(read_private(root/(label(name)+'.json')))
 
 
+def baseline_pointer(root):
+    try:
+        pointer = read_private(root/'baseline.json')
+    except FileNotFoundError:
+        return None
+    if (not isinstance(pointer, dict) or not isinstance(pointer.get('label'), str)
+            or not isinstance(pointer.get('snapshot_hash'), str)
+            or not re.fullmatch(r'[0-9a-f]{64}', pointer['snapshot_hash'])
+            or pointer.get('operator_confirmed') is not True):
+        raise ValueError('Malformed baseline pointer')
+    label(pointer['label'])
+    return pointer
+
+
 def command(args):
     root = directory()
     action = args.snapshot_action
+    if action in ('boot-check', 'boot-status'):
+        import siliconhelm_bootcheck
+        return siliconhelm_bootcheck.check(root) if action == 'boot-check' else siliconhelm_bootcheck.status(root)
     if action == 'capture':
         name = label(args.label)
         current = collect(args.name)
@@ -329,13 +346,9 @@ def command(args):
         save_private(root/'baseline.json', {'label': name, 'snapshot_hash': digest(snapshot),
                      'confirmed_utc': now(), 'operator_confirmed': True}, replace=True)
         return {'baseline': name, 'health_verified': False, 'operator_confirmed': True, 'write_allowed': False}
-    baseline_path = root/'baseline.json'
-    baseline = read_private(baseline_path) if baseline_path.exists() else None
-    if baseline is not None and (not isinstance(baseline, dict) or not isinstance(baseline.get('label'), str)
-            or not isinstance(baseline.get('snapshot_hash'), str) or baseline.get('operator_confirmed') is not True):
-        raise ValueError('Malformed baseline pointer')
+    baseline = baseline_pointer(root)
     if action == 'status':
-        return {'snapshots': sorted(p.stem for p in root.glob('*.json') if p.name != 'baseline.json'),
+        return {'snapshots': sorted(p.stem for p in root.glob('*.json') if p.name != 'baseline.json' and not p.name.startswith('.')),
                 'baseline': baseline, 'write_allowed': False}
     if action == 'drift':
         if not baseline:
