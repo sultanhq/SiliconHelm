@@ -14,3 +14,7 @@ snapshot-*/
 uefi-questions*.json
 uefi-forms*.txt
 native-metadata*.json
+
+# Local firmware discovery and runtime reports may contain private metadata.
+discovery*.txt
+runtime-report*.json

@@ -1,0 +1,67 @@
+# Headless BIOS management and recovery
+
+Tracking: [issue #7](https://github.com/sultanhq/SiliconHelm/issues/7).
+
+## Direction
+
+Linux CLI/TUI is the primary interface. Separate observed persistent firmware
+values, live hardware state, desired values and pending changes. Supported live
+controls may take effect immediately; a persistent setting may need a system
+reboot (not a service restart). Reapply verified live profiles only through an
+explicitly enabled service; never reapply an unverified trial at boot.
+Prefer independently validated Linux firmware interfaces. BootNext-based EFI
+execution is only a possible fallback; no automated reboot or boot-order
+modification is currently implemented. A USB stick and monitor are development
+and recovery tools, not normal operational requirements.
+
+## Required state and recovery behaviour (not implemented yet)
+
+- Keep private, versioned semantic snapshots outside firmware: last observed,
+  last known good, desired, pending, failed/quarantined, historical and known
+  factory defaults if available. Preserve snapshots across CMOS reset and back
+  up off-host. Diagnostic exports and raw EFI variables are not restore images.
+- Bind observations and plans to board, firmware version, schema and relevant
+  CPU/RAM configuration; invalidate mappings after a BIOS or hardware update.
+  Missing or ambiguous observations are unknown, not changes.
+- On Linux startup compare a fresh complete inventory against known-good and
+  approved pending changes. Report external changes and drift; broad
+  unexpected changes may indicate a CMOS reset, but cannot prove one. Preserve
+  the known-good baseline, record interrupted transactions and flag the
+  affected settings; never silently promote or restore.
+- Before a future new persistent write: require independently verified identity,
+  backend, safe operating range, exact fresh expected value, documented
+  restoration method and explicit confirmation with tested recovery access.
+  Save original observations and an audit record atomically before applying.
+- Verify immediate readback, successful system boot, essential services,
+  effective/stored settings and stability before promoting a trial to known-good.
+  Failed or unconfirmed trials are quarantined rather than reapplied.
+- After a suspected reset, surface a warning and a selective dry-run restore
+  plan from the compatible last known-good snapshot. Exclude failed trials,
+  ambiguous identities and blocked/high-risk settings. Require fresh
+  validation and explicit approval for restore. Never automatically write
+  back entire variable blobs or replay a failed configuration.
+- Test in fixtures/disposable VMs: manual drift, widespread reset, unavailable
+  reads, changed firmware/hardware, restart during transaction, partial failure,
+  service health failure, restoration and boot verification.
+
+## Hard limit
+
+Software cannot restore settings if a configuration prevents POST, nor
+guarantee that CMOS defaults will allow Linux to boot. A watchdog or power
+cycle cannot guarantee recovery. A physical CMOS reset or tested out-of-band
+recovery may be necessary. If Linux boots again, detect and offer recovery
+rather than automatically restoring potentially dangerous values.
+
+## Proposed sequencing
+
+1. v0.4.7 Linux capability/evidence discovery; no new write primitives.
+2. Private semantic snapshots and direct supported Linux reads.
+3. Drift/reset detection, history, compatible fingerprints and quarantine.
+4. Reversible live controls and boot/service health verification.
+5. Recovery/preflight safety gates and selective restoration planning.
+6. Only then consider constrained persistent writes, with physical and virtual
+   acceptance tests and maintainer review.
+
+Existing separately guarded fwupd and governor functionality is unchanged.
+This is a release gate on **new** persistent HII/EFI write support, not a claim
+that future recovery or any particular Linux backend is supported today.

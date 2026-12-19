@@ -55,3 +55,10 @@ References:
 - https://github.com/linuxboot/uefisettings/tree/2c8449282bc07207b507a07b946e9746243fa103/tests/qemu
 - https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/README.md
 - https://uefi.org/specs/UEFI/2.11/35_HII_Configuration_Processing_and_Browser_Protocol.html
+
+## Headless recovery gate (v0.4.7 onward)
+
+See [headless recovery design](headless-recovery.md) and
+[issue #7](https://github.com/sultanhq/SiliconHelm/issues/7). Any future new
+persistent HII/EFI write path must satisfy those gates, including verified
+recovery, boot/drift detection, quarantine and selective restoration.
