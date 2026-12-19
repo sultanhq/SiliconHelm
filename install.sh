@@ -4,9 +4,12 @@ set -eu
 [ "$(id -u)" -eq 0 ] || { echo 'Run with sudo after reviewing the source.' >&2; exit 1; }
 cd -- "$(dirname -- "$0")"
 install -d -o root -g root -m 0755 /usr/local/lib/siliconhelm
-install -o root -g root -m 0644 siliconhelm.py siliconhelm_tui.py siliconhelm_ifr.py siliconhelm_monitor.py siliconhelm_firmware.py siliconhelm_native.py siliconhelm_controls.py siliconhelm_settings.py siliconhelm_evidence.py siliconhelm_config.py siliconhelm_runtime.py siliconhelm_snapshot.py /usr/local/lib/siliconhelm/
+install -o root -g root -m 0644 siliconhelm.py siliconhelm_tui.py siliconhelm_ifr.py siliconhelm_monitor.py siliconhelm_firmware.py siliconhelm_native.py siliconhelm_controls.py siliconhelm_settings.py siliconhelm_evidence.py siliconhelm_config.py siliconhelm_runtime.py siliconhelm_snapshot.py siliconhelm_bootcheck.py /usr/local/lib/siliconhelm/
 install -o root -g root -m 0755 /dev/stdin /usr/local/bin/siliconhelm <<'EOF'
 #!/bin/sh
 exec /usr/bin/python3 -I /usr/local/lib/siliconhelm/launcher.py "$@"
 EOF
 install -o root -g root -m 0644 launcher.py /usr/local/lib/siliconhelm/
+# Install opt-in units without enabling or starting a service.
+install -d -o root -g root -m 0755 /etc/systemd/system
+install -o root -g root -m 0644 systemd/siliconhelm-boot-check.service systemd/siliconhelm-boot-check.timer /etc/systemd/system/

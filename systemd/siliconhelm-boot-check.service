@@ -1,0 +1,23 @@
+[Unit]
+Description=SiliconHelm read-only BIOS baseline check
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/siliconhelm bios snapshot boot-check --journal
+TimeoutStartSec=10min
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadOnlyPaths=/sys /proc
+ReadWritePaths=/var/lib/siliconhelm/recovery
+StandardOutput=journal
+StandardError=journal
+SyslogLevelPrefix=yes

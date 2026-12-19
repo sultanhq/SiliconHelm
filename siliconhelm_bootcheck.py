@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Opt-in boot observation. No firmware writes, health assertions or auto-restore."""
+import fcntl
+import os
+import uuid
+
+import siliconhelm
+import siliconhelm_snapshot as snapshots
+
+REPORT = '.boot-check.json'
+ERRORS = (siliconhelm.SiliconHelmError, OSError, ValueError, KeyError, TypeError)
+
+
+def boot_id():
+    raw = siliconhelm.read(siliconhelm.PROC/'sys/kernel/random/boot_id')
+    if not raw:
+        raise ValueError('Linux boot identifier unavailable')
+    return str(uuid.UUID(raw))
+
+
+def baseline(root):
+    pointer = snapshots.baseline_pointer(root)
+    if pointer is None:
+        return None, None
+    old = snapshots.load(root, pointer['label'])
+    if snapshots.digest(old) != pointer['snapshot_hash']:
+        raise ValueError('Baseline snapshot changed; refuse comparison')
+    if not old['hardware'].get('complete') or not any(r['comparable'] for r in old['entries']):
+        raise ValueError('Baseline has no compatible observations')
+    return pointer, old
+
+
+def classify(report, expected):
+    if report['changed']:
+        return 'drift detected', 'warning'
+    if report['state'] not in ('compared', 'partial comparison'):
+        return 'comparison unavailable', 'warning'
+    if report['unchanged'] < expected:
+        return 'baseline coverage reduced', 'warning'
+    if report['state'] == 'partial comparison':
+        return 'baseline matched within partial scope', 'notice'
+    return 'baseline matched', 'notice'
+
+
+def check(root):
+    # Directory flock prevents overlapping manual/service checks. No extra lockfile.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = {'schema': 1, 'boot_id': boot_id(), 'checked_utc': snapshots.now(),
+                  'status': 'check running or interrupted', 'severity': 'warning',
+                  'baseline_digest': None, 'comparison': None,
+                  'health_verified': False, 'write_allowed': False, 'restore_supported': False}
+        path = root/REPORT
+        snapshots.save_private(path, result, replace=True)
+        try:
+            pointer, old = baseline(root)
+        except ERRORS:
+            result['status'] = 'baseline unavailable or invalid'
+        else:
+            if pointer is None:
+                result['status'] = 'no operator-confirmed baseline'
+            else:
+                result['baseline_digest'] = snapshots.digest(pointer)
+                try:
+                    report = snapshots.diff(old, snapshots.collect(old['filters']))
+                except ERRORS:
+                    result['status'] = 'inventory unavailable'
+                else:
+                    try:
+                        # Re-read both pointer and snapshot; never compare against a replaced baseline.
+                        fresh_pointer, _ = baseline(root)
+                        if fresh_pointer != pointer:
+                            raise ValueError('Baseline replaced')
+                    except ERRORS:
+                        result['status'] = 'baseline changed during check'
+                    else:
+                        result['comparison'] = report
+                        expected = sum(r['comparable'] for r in old['entries'])
+                        result['status'], result['severity'] = classify(report, expected)
+                        result['baseline_comparables'] = expected
+                        # Count only actual comparable differences; partial scope never proves reset.
+                        count = len(report['changed'])
+                        result['broad_observed_drift'] = count >= 5 and count * 2 >= expected
+        result['checked_utc'] = snapshots.now()
+        snapshots.save_private(path, result, replace=True)
+        return summary(result)
+    finally:
+        os.close(fd)
+
+
+def summary(result):
+    """Journal-safe status: no setting values, IDs, baseline labels or raw errors."""
+    comparison = result.get('comparison') or {}
+    return {'status': result['status'], 'severity': result['severity'],
+            'unchanged': comparison.get('unchanged', 0),
+            'changed_count': len(comparison.get('changed', [])),
+            'unknown_count': len(comparison.get('unknown', [])),
+            'comparison_state': comparison.get('state'),
+            'suspected_reset': comparison.get('suspected_reset', False),
+            'broad_observed_drift': result.get('broad_observed_drift', False),
+            'next_action': ('Review changed settings against known-good baseline; do not auto-restore.'
+                            if comparison.get('changed') else
+                            'Review unavailable or reduced evidence.' if result['severity'] == 'warning'
+                            else 'No action on observed values; unknown settings remain unverified.'),
+            'health_verified': False, 'write_allowed': False, 'restore_supported': False}
+
+
+def status(root):
+    try:
+        result = snapshots.read_private(root/REPORT)
+    except FileNotFoundError:
+        return {'status': 'no boot check recorded', 'current_boot': False, 'current_baseline': False,
+                'health_verified': False, 'write_allowed': False, 'restore_supported': False}
+    if not isinstance(result, dict) or result.get('schema') != 1:
+        raise ValueError('Invalid boot check report')
+    try:
+        pointer, _ = baseline(root)
+        current_baseline = bool(pointer and snapshots.digest(pointer) == result.get('baseline_digest'))
+    except ERRORS:
+        current_baseline = False
+    return {'current_boot': result.get('boot_id') == boot_id(), 'current_baseline': current_baseline,
+            'health_verified': False, 'write_allowed': False, 'restore_supported': False,
+            'report': result}

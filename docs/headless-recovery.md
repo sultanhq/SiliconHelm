@@ -77,3 +77,19 @@ and machine/firmware/DIMM mismatches invalidate comparison. No automatic
 startup checker, quarantine of applied settings, boot health validation,
 restoration workflow, or new firmware writes are implemented. The release
 gate in issue #7 remains open.
+
+
+## v0.4.9 progress
+
+Nimbus v0.4.8.1 physical read-only validation: hardware identity complete
+(including the missing-part-number fallback), 45 scoped observations, 15
+comparable and unchanged, 30 unknown; no suspected reset or write eligibility.
+The comparison is partial, not a complete BIOS backup.
+
+The opt-in boot timer adds a fresh baseline check and private latest report,
+with a value-free journal advisory. Changes, reduction in baseline coverage,
+incompatible identity, an interrupted check or missing evidence are surfaced;
+stable partial scope is explicitly not health verification. Broad observed
+drift is separated from suspected CMOS reset. Service/boot health, transaction
+quarantine, interrupted write recovery, selective restore planning and persistent
+writes remain unimplemented. Issue #7 stays open.

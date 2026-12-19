@@ -49,7 +49,7 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   EFI_HII_CONFIG_ROUTING_PROTOCOL *Routing = NULL;
   EFI_HII_HANDLE *Handles = NULL;
   UINTN Bytes = 0, Capacity, Count, I, Mapped = 0, AccessCount = 0;
-  Print(L"SiliconHelm 0.4.8.1 | READ-ONLY UEFI inventory\r\n");
+  Print(L"SiliconHelm 0.4.9 | READ-ONLY UEFI inventory\r\n");
   Status = gBS->LocateProtocol(&gEfiHiiConfigRoutingProtocolGuid, NULL, (VOID **)&Routing);
   Print(L"ConfigRouting: %r\r\n", Status);
   Status = gBS->LocateProtocol(&gEfiHiiDatabaseProtocolGuid, NULL, (VOID **)&Db);
