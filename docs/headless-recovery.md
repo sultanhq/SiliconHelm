@@ -14,7 +14,7 @@ execution is only a possible fallback; no automated reboot or boot-order
 modification is currently implemented. A USB stick and monitor are development
 and recovery tools, not normal operational requirements.
 
-## Required state and recovery behaviour (not implemented yet)
+## Required state and recovery behaviour (partially implemented in v0.4.8)
 
 - Keep private, versioned semantic snapshots outside firmware: last observed,
   last known good, desired, pending, failed/quarantined, historical and known
@@ -65,3 +65,15 @@ rather than automatically restoring potentially dangerous values.
 Existing separately guarded fwupd and governor functionality is unchanged.
 This is a release gate on **new** persistent HII/EFI write support, not a claim
 that future recovery or any particular Linux backend is supported today.
+
+
+## v0.4.8 progress
+
+The scoped semantic observation CLI, immutable labelled files, explicit
+operator-confirmed baseline, fresh read-only drift comparison, and conservative
+possible-reset advisory are implemented. These report only; the baseline is
+not independently health-verified. Missing/unreliable fields remain unknown,
+and machine/firmware/DIMM mismatches invalidate comparison. No automatic
+startup checker, quarantine of applied settings, boot health validation,
+restoration workflow, or new firmware writes are implemented. The release
+gate in issue #7 remains open.

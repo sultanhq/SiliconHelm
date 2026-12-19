@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.7'
+VERSION = '0.4.8'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -104,7 +104,7 @@ def status(interval):
     model = next((s.split(':',1)[1].strip() for s in (read(PROC/'cpuinfo') or '').splitlines() if s.startswith('model name') and ':' in s),None)
     return {'board':identity(),'cpu_model':model,'logical_cpus':os.cpu_count(),'cpu':cpu_usage(a,b),'memory_bytes':meminfo(),'pressure':{k:read(PROC/'pressure'/k) for k in ('cpu','memory','io')},'sensors':sensors(),'cpu_policies':policies()}
 
-def parse_dimms(text):
+def parse_dimms(text, *, include_incomplete=False):
     result=[]; record=None
     fields={'Size','Locator','Type','Speed','Configured Memory Speed','Manufacturer','Part Number','Rank','Configured Voltage'}
     for line in text.splitlines():
@@ -118,7 +118,7 @@ def parse_dimms(text):
             key,value=line.strip().split(':',1)
             if key in fields: record[key]=value.strip()
     if record: result.append(record)
-    return [d for d in result if d.get('Size') and d['Size'] != 'No Module Installed']
+    return [d for d in result if d.get('Size') != 'No Module Installed' and (include_incomplete or d.get('Size'))]
 
 def parse_spd(text):
     fields=('Maximum module speed','Size','Ranks','Module Nominal Voltage','Module Manufacturer','DRAM Manufacturer','Part Number','AA-RCD-RP-RAS (cycles)')
@@ -205,6 +205,11 @@ def main(argv=None):
     a.add_argument('--form-set-guid',required=True); a.add_argument('--question-id',required=True,type=int)
     a.add_argument('--expect',required=True); a.add_argument('--value',required=True)
     a=b.add_parser('runtime',help='Read-only Linux runtime capability and optional filtered HII evidence'); a.add_argument('--name',help='Case-insensitive setting name substring; invokes trusted HII read backend')
+    a=b.add_parser('snapshot',help='Private semantic snapshots and read-only drift').add_subparsers(dest='snapshot_action',required=True)
+    p=a.add_parser('capture'); p.add_argument('label'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
+    p=a.add_parser('diff'); p.add_argument('before'); p.add_argument('after')
+    p=a.add_parser('baseline'); p.add_argument('label'); p.add_argument('--confirm-healthy',action='store_true')
+    a.add_parser('status'); a.add_parser('drift')
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
@@ -225,6 +230,9 @@ def main(argv=None):
             import siliconhelm_runtime
             result=siliconhelm_runtime.collect(args.name); show(result)
             if result['hii']['state']=='unavailable': return 2
+        elif args.action=='snapshot':
+            import siliconhelm_snapshot
+            show(siliconhelm_snapshot.command(args))
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())
