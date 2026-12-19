@@ -324,6 +324,13 @@ def command(args):
     if action in ('boot-check', 'boot-status'):
         import siliconhelm_bootcheck
         return siliconhelm_bootcheck.check(root) if action == 'boot-check' else siliconhelm_bootcheck.status(root)
+    if action in ('runtime-baseline', 'runtime-drift', 'runtime-observe'):
+        import siliconhelm_livebaseline as live
+        if action == 'runtime-baseline':
+            return live.designate(root, args.confirm_healthy, args.replace)
+        if action == 'runtime-drift':
+            return {**live.check(root), 'write_allowed': False, 'restore_supported': False}
+        return {**live.collect(), 'write_allowed': False, 'restore_supported': False}
     if action == 'capture':
         name = label(args.label)
         current = collect(args.name)

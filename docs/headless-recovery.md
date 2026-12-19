@@ -93,3 +93,17 @@ stable partial scope is explicitly not health verification. Broad observed
 drift is separated from suspected CMOS reset. Service/boot health, transaction
 quarantine, interrupted write recovery, selective restore planning and persistent
 writes remain unimplemented. Issue #7 stays open.
+
+
+## v0.4.10 progress
+
+Nimbus v0.4.9 physical service and timer execution passed after manually
+installing systemd units around the launcher installation failure. The report
+matched 15 observed settings, with 30 unknown and no drift. The timer is
+enabled; execution on the next actual reboot is still to be verified.
+
+v0.4.10 fixes the regular-file launcher installation and adds explicit,
+separate live runtime baseline/drift observations, checked by the existing
+opt-in boot service. Old BIOS baselines are retained. Runtime values are
+not persistent firmware evidence, and unsupported or lost fields are not
+inferred. Restore and transaction gates in issue #7 remain open.

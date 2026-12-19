@@ -315,3 +315,42 @@ warns when at least five and at least half of baseline-comparable settings
 actually differ; partial coverage never asserts a CMOS reset. No automatic
 baseline promotion, firmware changes, restore, reboot, service health or POST
 guarantee is provided. The timer is a boot observation, not a recovery service.
+
+
+## v0.4.10 — separate live runtime baseline and installer portability
+
+The installer copies a tracked regular launcher instead of reading /dev/stdin.
+The Linux CI includes real install/reinstall smoke tests on disposable Ubuntu
+24.04 and 26.04 runners, recording the coreutils implementation. No services
+are enabled or started by installation.
+
+On a healthy system, inspect current live observations and optionally establish
+a separate baseline:
+
+```sh
+sudo siliconhelm bios snapshot runtime-observe
+sudo siliconhelm bios snapshot runtime-baseline --confirm-healthy
+sudo siliconhelm bios snapshot runtime-drift
+sudo systemctl start siliconhelm-boot-check.service
+sudo siliconhelm bios snapshot boot-status
+```
+
+Explicitly add `--replace` only when confirming a new runtime baseline.
+Two identical observations and complete hardware identity are required. The
+private runtime baseline is separate from the existing persistent BIOS baseline;
+upgrading alone does not create or replace either one. The boot checker reports
+runtime state separately and raises journal warning priority for runtime drift,
+reduced coverage or unavailable evidence. Without an opted-in runtime baseline,
+the existing BIOS check continues normally.
+
+Observations include Linux RAPL package long/short/peak constraints, enable
+flags and time windows (µW and µs), Intel pstate no-turbo and generic boost flags,
+CPU policy min/max limits in kHz (bound to driver and CPU membership), and
+SMBIOS-reported configured DRAM transfer rates in MT/s per populated slot.
+Missing or unsupported fields remain unknown; no live frequency, power
+consumption or measured memory clock is inferred. A configured transfer rate
+reported by SMBIOS is not an independent real-time measurement. Runtime limits
+can legitimately change under OS power policies and kernel drivers. Runtime
+drift is not evidence of a CMOS reset or proof of persistent BIOS changes.
+No settings are applied or restored, no health verification is claimed, and
+hardware or firmware changes require fresh baseline confirmation.
