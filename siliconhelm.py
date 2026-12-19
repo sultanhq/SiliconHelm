@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.6'
+VERSION = '0.4.7'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -204,6 +204,7 @@ def main(argv=None):
     a=b.add_parser('preflight',help='Read-only assessment of one proposed value; cannot apply')
     a.add_argument('--form-set-guid',required=True); a.add_argument('--question-id',required=True,type=int)
     a.add_argument('--expect',required=True); a.add_argument('--value',required=True)
+    a=b.add_parser('runtime',help='Read-only Linux runtime capability and optional filtered HII evidence'); a.add_argument('--name',help='Case-insensitive setting name substring; invokes trusted HII read backend')
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
@@ -220,6 +221,10 @@ def main(argv=None):
         elif args.action=='preflight':
             import siliconhelm_config
             show(siliconhelm_config.collect_preflight(args.form_set_guid,args.question_id,args.expect,args.value))
+        elif args.action=='runtime':
+            import siliconhelm_runtime
+            result=siliconhelm_runtime.collect(args.name); show(result)
+            if result['hii']['state']=='unavailable': return 2
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())

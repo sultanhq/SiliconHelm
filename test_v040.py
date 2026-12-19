@@ -68,10 +68,15 @@ class TestFirmware(unittest.TestCase):
         with patch.object(f,'trusted_backend',return_value=Path('/usr/local/bin/uefisettings')), patch.object(siliconhelm,'checked',side_effect=['[]',siliconhelm.SiliconHelmError('failure')]):
             self.assertEqual(f.collect(),('[]',None,'failure'))
     def test_untrusted_snapshot_path(self):
-        # Arrange - /tmp is world-writable; reject even when the leaf is private
+        # Arrange - an explicitly writable parent, even on runners with a private /tmp.
         with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)/'untrusted'
+            parent.mkdir()
+            parent.chmod(0o777)
+            leaf = parent/'private'
+            leaf.mkdir(mode=0o700)
             # Act / Assert
-            with self.assertRaises(siliconhelm.SiliconHelmError): f.save_bundle('[]',None,[],Path(tmp))
+            with self.assertRaises(siliconhelm.SiliconHelmError): f.save_bundle('[]',None,[],leaf)
     def test_option_matching_is_only_a_hint(self):
         rows=tui.parse_hii(json.dumps([self.row['question']]))
         forms=[{'name':'Example','help':'','options':[{'label':'Auto'},{'label':'Other'}]},{'name':'Example','help':'','options':[{'label':'Auto'}]}]

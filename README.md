@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.4 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.7 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -188,3 +188,42 @@ configuration-access method availability before ExitBootServices. A separate
 lab-only executable tests EDK2 DriverSample configuration routing, a known
 callback, and restoration across disposable OVMF boots. Only the read-only
 application is exported from CI. See [native bridge design](docs/uefi-bridge.md).
+
+## v0.4.7 — headless Linux capability discovery
+
+Prefer Linux over SSH; the physical EFI probe is for firmware capabilities that
+cannot be established through Linux. The following new command does not need
+root, a monitor, USB or a reboot:
+
+```sh
+siliconhelm bios runtime
+```
+
+It reports the EFI variable **namespace** status, selected setup-like variable
+names, HII ACPI table presence, firmware attributes, WMI presence, CPU policy
+state and live package power constraints (microwatts and microseconds). Missing
+or unreadable controls remain unknown. A name or a reported power constraint
+does not establish configurability or safety. No raw EFI variable values are
+read by the native Linux probe.
+
+If the independently installed trusted HII backend is available, request a
+filtered view of its current observed answers and option evidence:
+
+```sh
+sudo siliconhelm bios runtime --name 'Power Limit'
+sudo siliconhelm bios runtime --name 'DRAM Frequency'
+```
+
+The filtered report uses the existing read-only backend and unique native IFR
+correlation; backend reads are not atomic and can access firmware metadata.
+It compares a uniquely correlated native candidate store's *exact name and GUID* with the Linux
+namespace without decoding bytes or guessing offsets. Matching names do not
+prove a read/write path; buffer, callback, ambiguous and unresolved candidates
+remain unverified. If the backend fails, the other Linux observations are
+returned with HII state unavailable and exit code 2. No new setting writes or
+automatic reboots have been introduced. Keep reports private.
+
+The mandatory [headless recovery design](docs/headless-recovery.md) tracks
+snapshots, drift detection, suspected CMOS reset, boot verification and safe
+selective restore. These are **release gates for new persistent HII/EFI writes**,
+not implemented recovery automation.

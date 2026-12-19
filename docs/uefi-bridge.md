@@ -27,3 +27,17 @@ directly to a boot-service handle. AMI ExtractConfig must first be scoped to a
 verified non-secret store and range; do not dump all configuration or invoke
 arbitrary callbacks. The current release does not implement that hardware read,
 a Linux-to-UEFI request queue, or any physical HII write path.
+
+## Physical inventory acceptance (v0.4.6)
+
+A supervised physical smoke test on MSI H410M-A PRO / AMI at commit
+`5083d9845835fcbce09bd99bb620d5349395ae07` returned ConfigRouting Success,
+14 packages, four mapped packages and four ConfigAccess interfaces and
+`SH_DISCOVERY_OK`. Four form-set GUIDs were printed. This establishes inventory
+execution, not successful extraction or application of settings. No physical
+write was attempted. Raw discovery output stays private.
+
+For v0.4.7, investigate Linux runtime discovery first instead of requiring
+another USB boot. Only add further UEFI protocol work for capabilities that
+cannot be established via the Linux backend. The EFI app remains an inventory
+only application; there is no new arbitrary vendor method invocation.
