@@ -180,3 +180,11 @@ performs a fresh read-only comparison against a unique identity, checks the
 value against corroborated choices/range, and reports outstanding recovery
 requirements. It always returns `write_allowed: false`; no apply token is
 created even if the value checks pass.
+
+## v0.4.6 — native UEFI protocol discovery
+
+The separate `SiliconHelm.efi` application inventories HII package lists and
+configuration-access method availability before ExitBootServices. A separate
+lab-only executable tests EDK2 DriverSample configuration routing, a known
+callback, and restoration across disposable OVMF boots. Only the read-only
+application is exported from CI. See [native bridge design](docs/uefi-bridge.md).

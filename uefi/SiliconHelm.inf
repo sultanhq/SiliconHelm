@@ -1,0 +1,26 @@
+[Defines]
+  INF_VERSION = 0x00010005
+  BASE_NAME = SiliconHelm
+  FILE_GUID = 2c4d1f46-b4b1-4530-90b3-451ff03c0d6a
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.4.6
+  ENTRY_POINT = UefiMain
+
+[Sources]
+  SiliconHelm.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  MemoryAllocationLib
+  BaseMemoryLib
+
+[Protocols]
+  gEfiHiiDatabaseProtocolGuid
+  gEfiHiiConfigAccessProtocolGuid
+  gEfiHiiConfigRoutingProtocolGuid

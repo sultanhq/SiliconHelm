@@ -49,6 +49,28 @@ jobs:
         run: |
           export RUSTUP_TOOLCHAIN=1.93.1
           tests/qemu/run.sh x86_64 hii
+      - name: Build separate discovery and lab UEFI binaries
+        run: |
+          bash siliconhelm/uefi/build.sh discovery "$RUNNER_TEMP/sh-efi"
+          bash siliconhelm/uefi/build.sh lab "$RUNNER_TEMP/sh-efi"
+      - name: Test native HII configuration routing and callback in OVMF
+        run: bash siliconhelm/uefi/run.sh upstream/target/qemu-test/x86_64 "$RUNNER_TEMP/sh-efi" "$RUNNER_TEMP/sh-protocol-logs"
+      - name: Upload hardware-facing read-only application
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: SiliconHelm-0.4.6-discovery-x64
+          path: |
+            ${{ runner.temp }}/sh-efi/SiliconHelm.efi
+            ${{ runner.temp }}/sh-efi/EDK2-License.txt
+          if-no-files-found: error
+      - name: Upload native protocol logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-protocol-logs
+          path: ${{ runner.temp }}/sh-protocol-logs/*.log
+          if-no-files-found: warn
       - name: Upload virtual guest logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
