@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.8'
+VERSION = '0.4.8.1'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -104,9 +104,10 @@ def status(interval):
     model = next((s.split(':',1)[1].strip() for s in (read(PROC/'cpuinfo') or '').splitlines() if s.startswith('model name') and ':' in s),None)
     return {'board':identity(),'cpu_model':model,'logical_cpus':os.cpu_count(),'cpu':cpu_usage(a,b),'memory_bytes':meminfo(),'pressure':{k:read(PROC/'pressure'/k) for k in ('cpu','memory','io')},'sensors':sensors(),'cpu_policies':policies()}
 
-def parse_dimms(text, *, include_incomplete=False):
+def parse_dimms(text, *, include_incomplete=False, include_serial=False):
     result=[]; record=None
     fields={'Size','Locator','Type','Speed','Configured Memory Speed','Manufacturer','Part Number','Rank','Configured Voltage'}
+    if include_serial: fields.add('Serial Number')
     for line in text.splitlines():
         if line.strip() == 'Memory Device':
             if record: result.append(record)

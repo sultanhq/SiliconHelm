@@ -258,9 +258,12 @@ are not inferred to have changed. Free-text/unclassified settings and suspected
 secret labels are excluded. The scope can be partial even on a healthy system.
 Hardware and firmware fingerprints and per-question schema hashes prevent
 comparison after known identity changes; they do not prove field identity for
-writes. Missing or placeholder DIMM locator, capacity, type, manufacturer or
-part number makes hardware evidence incomplete, blocking baseline designation
-and drift comparison until reliable identity can be obtained. Live RAPL settings are intentionally not mixed into stored-answer
+writes. Missing or placeholder DIMM locator, capacity, type or manufacturer
+blocks baseline designation and drift comparison. Starting in v0.4.8.1, a
+missing DIMM part number can instead use a unique, non-placeholder 8-digit
+hex SMBIOS serial with known rank; only a machine-scoped pseudonymous digest
+is retained, never the raw serial. This is an advisory firmware-reported
+identity, not proof of authenticity. Recapture snapshots after upgrading. Live RAPL settings are intentionally not mixed into stored-answer
 snapshots. A broad change of at least five comparable entries and half of a
 complete selected scope raises a possible reset advisory, not proof of a reset.
 No restore tokens or raw EFI-variable blobs are saved. Treat snapshots and
@@ -269,6 +272,6 @@ their output as private; do not commit them. Retain off-host backups securely.
 The virtual lab caches pinned Rust build inputs, immutable DriverSample and
 checksum-verified guest packages, keyed by the build environment and source
 inputs. No mutable VM NVRAM or test result is cached. Both EFI apps use one
-EDK2 checkout/BaseTools build; every PR still runs all virtual boot and
+EDK2 checkout/BaseTools build; every ready-for-review PR still runs all virtual boot and
 restoration tests. Cold/warm hosted timings must be measured before claiming
 a speed improvement.
