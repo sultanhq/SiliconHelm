@@ -190,6 +190,63 @@ class SnapshotTests(unittest.TestCase):
                     s = observe([fixture()], platform)
                     self.assertEqual(snapshots.diff(s, s)['state'], 'incomplete hardware evidence')
 
+    def test_serial_fallback_identifies_partless_dimm_without_exposing_serial(self):
+        # Arrange - model identified module and partless module with distinct serial.
+        first = {'Locator': 'ChannelA-DIMM0', 'Size': '16 GB', 'Type': 'DDR4',
+                 'Manufacturer': '04CD', 'Part Number': 'F4-3200C14-16GTZ', 'Rank': '2'}
+        second = {'Locator': 'ChannelB-DIMM0', 'Size': '8 GB', 'Type': 'DDR4',
+                  'Manufacturer': '04CB', 'Part Number': '', 'Rank': '2', 'Serial Number': '7A3BC821'}
+        # Act
+        dimms, complete = snapshots.dimm_identity([first, second], 'fixture-machine')
+        again, _ = snapshots.dimm_identity([second, first], 'fixture-machine')
+        changed, _ = snapshots.dimm_identity([first, {**second, 'Serial Number': '9D28AB31'}], 'fixture-machine')
+        other, _ = snapshots.dimm_identity([first, second], 'other-machine')
+        # Assert - no raw serial leaks; identity is stable and changes on replacement.
+        self.assertTrue(complete)
+        self.assertEqual(dimms, again)
+        self.assertNotEqual(dimms, changed)
+        self.assertNotEqual(dimms, other)
+        self.assertNotIn('7A3BC821', str(dimms))
+        self.assertEqual(next(d for d in dimms if d['Locator'] == second['Locator'])['identity_source'],
+                         'SMBIOS serial fallback')
+
+    def test_serial_fallback_fails_closed_for_untrustworthy_input(self):
+        # Arrange
+        good = {'Locator': 'DIMM_A1', 'Size': '8 GB', 'Type': 'DDR4',
+                'Manufacturer': '04CB', 'Part Number': '', 'Rank': '2', 'Serial Number': '7A3BC821'}
+        # Act / Assert
+        for value in (None, '', 'Unknown', '00000000', 'FFFFFFFF', '11111111',
+                      '12345678', 'DEADBEEF', 'not-a-serial'):
+            with self.subTest(serial=value):
+                _, complete = snapshots.dimm_identity([{**good, 'Serial Number': value}], 'fixture-machine')
+                self.assertFalse(complete)
+        for key, value in [('Rank', 'Unknown'), ('Manufacturer', 'Unknown'), ('Size', 'Unknown')]:
+            with self.subTest(key=key):
+                _, complete = snapshots.dimm_identity([{**good, key: value}], 'fixture-machine')
+                self.assertFalse(complete)
+        _, complete = snapshots.dimm_identity([good], None)
+        self.assertFalse(complete)
+        _, complete = snapshots.dimm_identity(
+            [good, {**good, 'Locator': 'DIMM_B1', 'Part Number': 'Known model'}], 'fixture-machine')
+        self.assertFalse(complete)
+
+    def test_serial_extraction_is_opt_in_and_used_only_for_snapshot(self):
+        # Arrange
+        raw = ('Handle 0x0017, DMI type 17, 40 bytes\nMemory Device\n'
+               '  Locator: DIMM_B1\n  Size: 8 GB\n  Type: DDR4\n  Manufacturer: 04CB\n'
+               '  Part Number: \n  Rank: 2\n  Serial Number: 7A3BC821\n')
+        # Act
+        normal = snapshots.siliconhelm.parse_dimms(raw)
+        with patch.object(snapshots.siliconhelm, 'identity', return_value={'board_name': 'Fixture'}), patch.object(
+            snapshots.siliconhelm, 'read', side_effect=['model name : Fixture CPU', 'fixture-machine']
+        ), patch.object(snapshots.siliconhelm, 'checked', return_value=raw):
+            platform = snapshots.hardware()
+        # Assert
+        self.assertNotIn('Serial Number', normal[0])
+        self.assertTrue(platform['complete'])
+        self.assertNotIn('7A3BC821', str(platform))
+        self.assertIn('serial_fingerprint', platform['dimms'][0])
+
     def test_stored_comparable_observation_rejects_restricted_or_missing_state(self):
         # Arrange
         fresh = observe([fixture()])

@@ -3,6 +3,7 @@
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -50,27 +51,59 @@ def known_identity(value):
         and not normalized.startswith(('unknown ', 'not provided', 'not supported')))
 
 
+def dimm_serial(value):
+    """Accept conservative DDR4-style 32-bit serials, not generic placeholders."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip().upper()
+    if (not re.fullmatch(r'[0-9A-F]{8}', value) or len(set(value)) == 1
+            or value in ('12345678', '01234567', '87654321', 'DEADBEEF', 'ABCDEF01', '01020304')):
+        return None
+    return value
+
+
+def dimm_identity(rows, machine):
+    """Prefer a known model; use a unique machine-scoped serial digest only as fallback."""
+    serials = [dimm_serial(row.get('Serial Number')) for row in rows]
+    counts = Counter(serial for serial in serials if serial is not None)
+    result = []
+    required = ('Locator', 'Size', 'Type', 'Manufacturer')
+    complete = bool(rows)
+    for row, serial in zip(rows, serials):
+        dimm = {k: row.get(k) for k in (*required, 'Part Number', 'Rank')}
+        base_ok = (all(known_identity(dimm[k]) for k in required)
+                   and bool(re.fullmatch(r'[1-9][0-9]* (?:kB|MB|GB|TB)', dimm['Size'], re.I)))
+        model_ok = known_identity(dimm['Part Number'])
+        if not model_ok and base_ok and machine and serial and counts[serial] == 1:
+            # Require additional stable metadata for the narrower serial fallback.
+            if re.fullmatch(r'[1-9][0-9]*', dimm['Rank'] or ''):
+                dimm['serial_fingerprint'] = hmac.new(
+                    machine.encode(), ('siliconhelm-dimm-v1:' + serial).encode(), hashlib.sha256
+                ).hexdigest()
+                dimm['identity_source'] = 'SMBIOS serial fallback'
+                model_ok = True
+        complete = complete and base_ok and model_ok
+        result.append(dimm)
+    if complete:
+        complete = len({d['Locator'].strip().casefold() for d in result}) == len(result)
+    return sorted(result, key=lambda row: json.dumps(row, sort_keys=True)), complete
+
+
 def hardware():
-    """Firmware/CPU/installed DIMM identity, excluding volatile values and serials."""
+    """Firmware/CPU/DIMM identity, excluding volatile values and raw serials."""
     board = siliconhelm.identity()
     raw = siliconhelm.read(siliconhelm.PROC/'cpuinfo') or ''
     models = sorted(set(re.findall(r'^model name\s*:\s*(.+)$', raw, re.M)))
     machine = siliconhelm.read(Path('/etc/machine-id'))
-    dimms = []
+    rows = []
     try:
-        for row in siliconhelm.parse_dimms(siliconhelm.checked('/usr/sbin/dmidecode', '-t', 'memory'), include_incomplete=True):
-            dimms.append({k: row.get(k) for k in ('Locator', 'Size', 'Type', 'Manufacturer', 'Part Number', 'Rank')})
+        rows = siliconhelm.parse_dimms(siliconhelm.checked('/usr/sbin/dmidecode', '-t', 'memory'),
+                                     include_incomplete=True, include_serial=True)
     except (siliconhelm.SiliconHelmError, OSError):
         pass
-    dimms.sort(key=lambda row: json.dumps(row, sort_keys=True))
-    # Require useful model identity, not just a populated socket or memory type.
-    required = ('Locator', 'Size', 'Type', 'Manufacturer', 'Part Number')
+    dimms, dimms_complete = dimm_identity(rows, machine)
     complete = bool(board and all(known_identity(v) for v in board.values())
-                    and models and all(known_identity(v) for v in models) and machine and dimms
-                    and all(all(known_identity(d[k]) for k in required)
-                            and re.fullmatch(r'[1-9][0-9]* (?:kB|MB|GB|TB)', d['Size'], re.I)
-                            for d in dimms)
-                    and len({d['Locator'].strip().casefold() for d in dimms}) == len(dimms))
+                    and models and all(known_identity(v) for v in models) and machine and dimms_complete)
     return {'board': board, 'cpu_models': models, 'logical_cpus': os.cpu_count(),
             'dimms': dimms, 'machine_hash': digest(machine) if machine else None,
             'complete': complete}
