@@ -45,9 +45,26 @@ jobs:
             echo 'KVM unavailable to runner; using TCG software emulation'
             python3 siliconhelm/lab/prepare.py upstream --tcg
           fi
+      - name: Fingerprint build environment
+        id: build_env
+        run: |
+          set -o pipefail
+          fingerprint=$( { printf '%s\n' "${ImageVersion:-unknown}"; cat /etc/os-release; gcc --version; ld --version; } | sha256sum | cut -d' ' -f1 )
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned upstream build inputs and immutable fixtures
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            upstream/target/release
+            upstream/target/x86_64-unknown-linux-musl
+            upstream/target/x86_64-unknown-uefi
+            upstream/target/qemu-test/packages
+            upstream/target/qemu-test/x86_64/driver-sample
+          key: sh-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build_env.outputs.fingerprint }}-rust1.93.1-2c8449282bc07207b507a07b946e9746243fa103-${{ hashFiles('upstream/Cargo.lock', 'upstream/tests/qemu/**', 'siliconhelm/lab/prepare.py', 'siliconhelm/.github/workflows/virtual-firmware.yml') }}
       - name: Install pinned upstream toolchain
-        working-directory: upstream
-        run: make setup
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update --target x86_64-unknown-linux-musl,x86_64-unknown-uefi
       - name: Write, reboot, restore and reboot in virtual firmware
         working-directory: upstream
         run: |
@@ -55,15 +72,14 @@ jobs:
           tests/qemu/run.sh x86_64 hii
       - name: Build separate discovery and lab UEFI binaries
         run: |
-          bash siliconhelm/uefi/build.sh discovery "$RUNNER_TEMP/sh-efi"
-          bash siliconhelm/uefi/build.sh lab "$RUNNER_TEMP/sh-efi"
+          bash siliconhelm/uefi/build.sh both "$RUNNER_TEMP/sh-efi"
       - name: Test native HII configuration routing and callback in OVMF
         run: bash siliconhelm/uefi/run.sh upstream/target/qemu-test/x86_64 "$RUNNER_TEMP/sh-efi" "$RUNNER_TEMP/sh-protocol-logs"
       - name: Upload hardware-facing read-only application
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: SiliconHelm-0.4.7-discovery-x64
+          name: SiliconHelm-0.4.8-discovery-x64
           path: |
             ${{ runner.temp }}/sh-efi/SiliconHelm.efi
             ${{ runner.temp }}/sh-efi/EDK2-License.txt

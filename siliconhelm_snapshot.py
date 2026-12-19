@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Private semantic observations and advisory drift. No firmware write API."""
+from collections import Counter
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+
+import siliconhelm
+import siliconhelm_config as config
+import siliconhelm_evidence as evidence
+
+ROOT = Path('/var/lib/siliconhelm/recovery')
+SCHEMA = 1
+MAX_BYTES = 8 * 1024 * 1024
+LABEL = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}')
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                                     separators=(',', ':')).encode()).hexdigest()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_filters(filters):
+    result = sorted({v.strip().casefold() for v in filters if isinstance(v, str) and v.strip()})
+    if not result or len(result) > 32 or any(len(v) > 120 for v in result):
+        raise ValueError('Specify 1–32 nonempty setting name filters (max 120 characters each)')
+    return result
+
+
+def hardware():
+    """Firmware/CPU/installed DIMM identity, excluding volatile values and serials."""
+    board = siliconhelm.identity()
+    raw = siliconhelm.read(siliconhelm.PROC/'cpuinfo') or ''
+    models = sorted(set(re.findall(r'^model name\s*:\s*(.+)$', raw, re.M)))
+    machine = siliconhelm.read(Path('/etc/machine-id'))
+    dimms = []
+    try:
+        for row in siliconhelm.parse_dimms(siliconhelm.checked('/usr/sbin/dmidecode', '-t', 'memory')):
+            dimms.append({k: row.get(k) for k in ('Locator', 'Size', 'Type', 'Manufacturer', 'Part Number', 'Rank')})
+    except (siliconhelm.SiliconHelmError, OSError):
+        pass
+    dimms.sort(key=lambda row: json.dumps(row, sort_keys=True))
+    complete = bool(all(board.values()) and models and machine and dimms and
+                    all(d['Locator'] and d['Size'] and d['Type'] for d in dimms) and
+                    len({d['Locator'] for d in dimms}) == len(dimms))
+    return {'board': board, 'cpu_models': models, 'logical_cpus': os.cpu_count(),
+            'dimms': dimms, 'machine_hash': digest(machine) if machine else None,
+            'complete': complete}
+
+
+def observe(rows, filters, platform, notes=()):
+    filters = normalize_filters(filters)
+    counts = evidence.key_counts(rows)
+    entries = []
+    matched = Counter()
+    for r in rows:
+        q = r['question']
+        hits = [f for f in filters if f in q['name'].casefold()]
+        if not hits:
+            continue
+        matched.update(hits)
+        key = evidence.identity(q)
+        native = r.get('direct_native') or {}
+        state = r.get('evidence_state', 'unknown')
+        store = native.get('store') or {}
+        unique = bool(key and counts[key] == 1 and native.get('identity_unique') is True
+                      and evidence.native_identity(native) == key)
+        kind = native.get('kind')
+        # Never store unknown/free-text fields, passwords or raw variable bytes.
+        supported = kind in ('OneOf', 'Numeric', 'CheckBox')
+        if not supported or re.search(r'password|passphrase|secret|credential|private key|pin code', q['name'], re.I):
+            continue
+        answer, _ = evidence.answer_parts(r)
+        # Only normally visible, uniquely corroborated values contribute to drift.
+        reliable = bool(unique and r.get('extended_backend') and state == 'selectable candidate'
+                        and q['answer'] == answer and answer.strip()
+                        and '<' not in answer and '>' not in answer
+                        and not answer.casefold().startswith(('unknown', 'unavailable')))
+        if kind == 'Numeric':
+            reliable = reliable and evidence.numeric_bounds(r) is not None
+        else:
+            reliable = reliable and answer in r.get('filtered_options', [])
+        # Schema hash, not a storage locator or write identity.
+        schema = digest({'name': q['name'], 'package': native.get('package'),
+                         'form': native.get('form_id'), 'kind': kind,
+                         'flags': q.get('flags'), 'native_flags': native.get('flags'),
+                         'store': {k: store.get(k) for k in ('type', 'guid', 'name', 'size')},
+                         'varstore_id': native.get('varstore_id'),
+                         'varstore_info_raw': native.get('varstore_info_raw'),
+                         'bounds': native.get('numeric_bounds'),
+                         'options': native.get('option_values')})
+        entries.append({'id': f'{key[0]}:{key[1]}' if unique else None, 'name': q['name'],
+                        'schema_hash': schema, 'state': state, 'comparable': reliable,
+                        'observed': answer if reliable else None,
+                        'classification': config.classify(r)['classification']})
+    entries.sort(key=lambda r: (r['id'] or '', r['name'], r['schema_hash']))
+    return {'schema': SCHEMA, 'created_utc': now(), 'filters': filters,
+            'hardware': platform, 'hardware_fingerprint': digest(platform),
+            'matched_counts': {f: matched[f] for f in filters},
+            'omitted_count': sum(1 for r in rows if any(f in r['question']['name'].casefold()
+                                                       for f in filters)) - len(entries),
+            'entries': entries, 'backend_note_count': len(notes), 'write_allowed': False,
+            'restore_supported': False}
+
+
+def collect(filters):
+    if os.geteuid() != 0:
+        raise siliconhelm.SiliconHelmError('Run with sudo for live snapshot discovery')
+    filters = normalize_filters(filters)
+    before = hardware()
+    rows, notes = config.collect_rows()
+    after = hardware()
+    if before != after:
+        raise ValueError('Hardware evidence changed during discovery; no snapshot created')
+    return observe(rows, filters, after, notes)
+
+
+def validate(snapshot):
+    if not isinstance(snapshot, dict) or snapshot.get('schema') != SCHEMA:
+        raise ValueError('Unsupported snapshot schema')
+    if not isinstance(snapshot.get('entries'), list) or not isinstance(snapshot.get('hardware'), dict):
+        raise ValueError('Malformed snapshot')
+    if snapshot.get('hardware_fingerprint') != digest(snapshot['hardware']):
+        raise ValueError('Snapshot hardware fingerprint mismatch')
+    if not isinstance(snapshot.get('filters'), list) or normalize_filters(snapshot['filters']) != snapshot['filters']:
+        raise ValueError('Malformed snapshot filters')
+    counts = snapshot.get('matched_counts')
+    if not isinstance(counts, dict) or set(counts) != set(snapshot['filters']) or any(type(v) is not int or v < 0 for v in counts.values()):
+        raise ValueError('Malformed filter counts')
+    omitted = snapshot.get('omitted_count')
+    if type(omitted) is not int or omitted < 0:
+        raise ValueError('Malformed omitted count')
+    for entry in snapshot['entries']:
+        if (not isinstance(entry, dict) or not isinstance(entry.get('name'), str)
+                or not isinstance(entry.get('schema_hash'), str) or type(entry.get('comparable')) is not bool
+                or 'id' not in entry or 'observed' not in entry
+                or (entry['id'] is not None and not isinstance(entry['id'], str))
+                or (not entry['comparable'] and entry['observed'] is not None)
+                or (entry['comparable'] and (not isinstance(entry.get('id'), str) or not isinstance(entry.get('observed'), str)))):
+            raise ValueError('Malformed observation')
+    return snapshot
+
+
+def diff(before, after):
+    a, b = validate(before), validate(after)
+    result = {'mode': 'advisory read-only drift', 'write_allowed': False, 'restore_supported': False,
+              'changed': [], 'unchanged': 0, 'unknown': [], 'suspected_reset': False}
+    if a['filters'] != b['filters']:
+        return {**result, 'state': 'incompatible filter scope'}
+    if not a['hardware'].get('complete') or not b['hardware'].get('complete'):
+        return {**result, 'state': 'incomplete hardware evidence'}
+    if a['hardware_fingerprint'] != b['hardware_fingerprint']:
+        return {**result, 'state': 'hardware or firmware changed; rediscover'}
+    def index(s):
+        counts = Counter(x['id'] for x in s['entries'])
+        return {x['id']: x for x in s['entries'] if x['id'] and counts[x['id']] == 1}
+    ai, bi = index(a), index(b)
+    for key in sorted(ai.keys() | bi.keys()):
+        old, new = ai.get(key), bi.get(key)
+        if not old or not new or old['schema_hash'] != new['schema_hash'] or not (old['comparable'] and new['comparable']):
+            result['unknown'].append({'id': key, 'name': (new or old)['name'],
+                                      'reason': 'missing, changed schema or uncorroborated observation'})
+        elif old['observed'] != new['observed']:
+            result['changed'].append({'id': key, 'name': new['name'], 'before': old['observed'], 'after': new['observed']})
+        else:
+            result['unchanged'] += 1
+    result['unidentified_before'] = len(a['entries']) - len(ai)
+    result['unidentified_after'] = len(b['entries']) - len(bi)
+    result['omitted_before'] = a['omitted_count']
+    result['omitted_after'] = b['omitted_count']
+    partial = bool(result['unknown'] or result['unidentified_before'] or result['unidentified_after']
+                   or a['omitted_count'] or b['omitted_count'] or any(v == 0 for v in a['matched_counts'].values())
+                   or a['matched_counts'] != b['matched_counts'])
+    total = result['unchanged'] + len(result['changed'])
+    # Heuristic only, for broad changes in a fully comparable scope.
+    result['suspected_reset'] = not partial and len(result['changed']) >= 5 and len(result['changed']) * 2 >= total
+    result['state'] = ('partial comparison' if partial else 'compared') if total else 'no comparable observations'
+    result['note'] = 'Broad drift may reflect manual change or CMOS reset; no automatic restore or baseline promotion.'
+    return result
+
+
+def label(value):
+    if not isinstance(value, str) or not LABEL.fullmatch(value) or value == 'baseline':
+        raise ValueError('Use a snapshot label of 1–64 letters, digits, underscores or hyphens (not baseline)')
+    return value
+
+
+def directory():
+    if os.geteuid() != 0:
+        raise siliconhelm.SiliconHelmError('Run with sudo to access private snapshots')
+    # Fixed location; reject links, foreign ownership and writable ancestors.
+    for p in reversed((ROOT, *ROOT.parents)):
+        if not p.exists():
+            p.mkdir(mode=0o700)
+        s = p.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o022:
+            raise ValueError('Snapshot directory or ancestor is not root-controlled')
+    if ROOT.stat().st_mode & 0o077:
+        raise ValueError('Snapshot directory must be private (0700)')
+    return ROOT
+
+
+def read_private(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        s = os.fstat(stream.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.geteuid() or s.st_mode & 0o077 or s.st_size > MAX_BYTES:
+            raise ValueError('Snapshot file must be private, regular and bounded')
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('Snapshot exceeds size limit')
+    return json.loads(raw)
+
+
+def save_private(path, value, *, replace=False):
+    raw = json.dumps(value, indent=2, ensure_ascii=False).encode()
+    if len(raw) > MAX_BYTES:
+        raise ValueError('Snapshot exceeds size limit')
+    fd, temp = tempfile.mkstemp(prefix='.snapshot-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if replace:
+            os.replace(temp, path)
+        else:
+            os.link(temp, path)  # Atomic publication, never overwrite a snapshot.
+        dfd = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+
+
+def load(root, name):
+    return validate(read_private(root/(label(name)+'.json')))
+
+
+def command(args):
+    root = directory()
+    action = args.snapshot_action
+    if action == 'capture':
+        name = label(args.label)
+        current = collect(args.name)
+        save_private(root/(name+'.json'), current)
+        return {'snapshot': name, 'comparables': sum(r['comparable'] for r in current['entries']),
+                'observations': len(current['entries']), 'matched_counts': current['matched_counts'],
+                'hardware_complete': current['hardware']['complete'], 'write_allowed': False}
+    if action == 'diff':
+        return diff(load(root, args.before), load(root, args.after))
+    if action == 'baseline':
+        if not args.confirm_healthy:
+            raise ValueError('Baseline requires explicit --confirm-healthy; no automated health verification')
+        name = label(args.label)
+        snapshot = load(root, name)
+        if (not snapshot['hardware'].get('complete') or not any(r['comparable'] for r in snapshot['entries'])):
+            raise ValueError('Cannot designate baseline without hardware identity and comparable observations')
+        fresh = diff(snapshot, collect(snapshot['filters']))
+        if fresh['changed'] or fresh['unchanged'] != sum(r['comparable'] for r in snapshot['entries']):
+            raise ValueError('Baseline no longer matches fresh comparable observations; capture a new snapshot')
+        save_private(root/'baseline.json', {'label': name, 'snapshot_hash': digest(snapshot),
+                     'confirmed_utc': now(), 'operator_confirmed': True}, replace=True)
+        return {'baseline': name, 'health_verified': False, 'operator_confirmed': True, 'write_allowed': False}
+    baseline_path = root/'baseline.json'
+    baseline = read_private(baseline_path) if baseline_path.exists() else None
+    if baseline is not None and (not isinstance(baseline, dict) or not isinstance(baseline.get('label'), str)
+            or not isinstance(baseline.get('snapshot_hash'), str) or baseline.get('operator_confirmed') is not True):
+        raise ValueError('Malformed baseline pointer')
+    if action == 'status':
+        return {'snapshots': sorted(p.stem for p in root.glob('*.json') if p.name != 'baseline.json'),
+                'baseline': baseline, 'write_allowed': False}
+    if action == 'drift':
+        if not baseline:
+            raise ValueError('No operator-confirmed baseline')
+        old = load(root, baseline['label'])
+        if digest(old) != baseline.get('snapshot_hash'):
+            raise ValueError('Baseline snapshot changed; refuse comparison')
+        return diff(old, collect(old['filters']))
+    raise ValueError('Unknown snapshot action')

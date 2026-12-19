@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.7 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.8 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -227,3 +227,46 @@ The mandatory [headless recovery design](docs/headless-recovery.md) tracks
 snapshots, drift detection, suspected CMOS reset, boot verification and safe
 selective restore. These are **release gates for new persistent HII/EFI writes**,
 not implemented recovery automation.
+
+
+## v0.4.8 — private snapshots and advisory drift
+
+Use the root-controlled, private snapshot directory at
+`/var/lib/siliconhelm/recovery` (0700; files 0600), with explicitly scoped
+setting names. Capture writes only a local JSON observation, never firmware:
+
+```sh
+sudo siliconhelm bios snapshot capture before --name 'Power Limit' --name 'DRAM Frequency'
+sudo siliconhelm bios snapshot capture after --name 'Power Limit' --name 'DRAM Frequency'
+sudo siliconhelm bios snapshot diff before after
+sudo siliconhelm bios snapshot status
+```
+
+If the machine is healthy, explicitly nominate an observed snapshot as a
+baseline; comparable stored answers must still agree with a fresh observation:
+
+```sh
+sudo siliconhelm bios snapshot baseline before --confirm-healthy
+sudo siliconhelm bios snapshot drift
+```
+
+This is operator-confirmed, **not** automatic boot/service/stability validation.
+No service or automatic restoration is installed. Snapshots preserve only
+uniquely correlated, normally selectable numeric or enum/checkbox answers
+with corroborated values; blocked, missing, ambiguous and unsupported settings
+are not inferred to have changed. Free-text/unclassified settings and suspected
+secret labels are excluded. The scope can be partial even on a healthy system.
+Hardware and firmware fingerprints and per-question schema hashes prevent
+comparison after known identity changes; they do not prove field identity for
+writes. Live RAPL settings are intentionally not mixed into stored-answer
+snapshots. A broad change of at least five comparable entries and half of a
+complete selected scope raises a possible reset advisory, not proof of a reset.
+No restore tokens or raw EFI-variable blobs are saved. Treat snapshots and
+their output as private; do not commit them. Retain off-host backups securely.
+
+The virtual lab caches pinned Rust build inputs, immutable DriverSample and
+checksum-verified guest packages, keyed by the build environment and source
+inputs. No mutable VM NVRAM or test result is cached. Both EFI apps use one
+EDK2 checkout/BaseTools build; every PR still runs all virtual boot and
+restoration tests. Cold/warm hosted timings must be measured before claiming
+a speed improvement.
