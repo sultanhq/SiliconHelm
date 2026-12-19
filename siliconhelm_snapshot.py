@@ -36,6 +36,20 @@ def normalize_filters(filters):
     return result
 
 
+def known_identity(value):
+    """Reject absent and common SMBIOS placeholder identity strings."""
+    if not isinstance(value, str):
+        return False
+    normalized = ' '.join(value.casefold().strip().split())
+    return bool(normalized and normalized not in (
+        'unknown', 'not specified', 'not available', 'not applicable', 'none',
+        'n/a', 'na', 'undefined', 'unspecified', 'other', 'default string',
+        'to be filled by o.e.m.', 'to be filled by oem', 'no module installed',
+        'empty', '-', '0', '00000000', 'ffffffff',
+    ) and not re.fullmatch(r'(?:0x)?(?:0+|f{4,})', normalized)
+        and not normalized.startswith(('unknown ', 'not provided', 'not supported')))
+
+
 def hardware():
     """Firmware/CPU/installed DIMM identity, excluding volatile values and serials."""
     board = siliconhelm.identity()
@@ -44,14 +58,19 @@ def hardware():
     machine = siliconhelm.read(Path('/etc/machine-id'))
     dimms = []
     try:
-        for row in siliconhelm.parse_dimms(siliconhelm.checked('/usr/sbin/dmidecode', '-t', 'memory')):
+        for row in siliconhelm.parse_dimms(siliconhelm.checked('/usr/sbin/dmidecode', '-t', 'memory'), include_incomplete=True):
             dimms.append({k: row.get(k) for k in ('Locator', 'Size', 'Type', 'Manufacturer', 'Part Number', 'Rank')})
     except (siliconhelm.SiliconHelmError, OSError):
         pass
     dimms.sort(key=lambda row: json.dumps(row, sort_keys=True))
-    complete = bool(all(board.values()) and models and machine and dimms and
-                    all(d['Locator'] and d['Size'] and d['Type'] for d in dimms) and
-                    len({d['Locator'] for d in dimms}) == len(dimms))
+    # Require useful model identity, not just a populated socket or memory type.
+    required = ('Locator', 'Size', 'Type', 'Manufacturer', 'Part Number')
+    complete = bool(board and all(known_identity(v) for v in board.values())
+                    and models and all(known_identity(v) for v in models) and machine and dimms
+                    and all(all(known_identity(d[k]) for k in required)
+                            and re.fullmatch(r'[1-9][0-9]* (?:kB|MB|GB|TB)', d['Size'], re.I)
+                            for d in dimms)
+                    and len({d['Locator'].strip().casefold() for d in dimms}) == len(dimms))
     return {'board': board, 'cpu_models': models, 'logical_cpus': os.cpu_count(),
             'dimms': dimms, 'machine_hash': digest(machine) if machine else None,
             'complete': complete}
@@ -145,7 +164,11 @@ def validate(snapshot):
                 or 'id' not in entry or 'observed' not in entry
                 or (entry['id'] is not None and not isinstance(entry['id'], str))
                 or (not entry['comparable'] and entry['observed'] is not None)
-                or (entry['comparable'] and (not isinstance(entry.get('id'), str) or not isinstance(entry.get('observed'), str)))):
+                or (entry['comparable'] and (entry.get('state') != 'selectable candidate'
+                        or not isinstance(entry.get('id'), str) or not entry['id'].strip()
+                        or not isinstance(entry.get('observed'), str) or not entry['observed'].strip()
+                        or '<' in entry['observed'] or '>' in entry['observed']
+                        or entry['observed'].casefold().startswith(('unknown', 'unavailable'))))):
             raise ValueError('Malformed observation')
     return snapshot
 

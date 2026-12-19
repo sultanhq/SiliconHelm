@@ -157,6 +157,63 @@ class SnapshotTests(unittest.TestCase):
                 self.assertFalse(result['write_allowed'])
                 self.assertEqual(snapshots.read_private(root/'baseline.json')['snapshot_hash'], snapshots.digest(old))
 
+    def test_hardware_requires_known_dimm_identity(self):
+        # Arrange - realistic synthetic SMBIOS with an installed DIMM and empty slot.
+        good = {'Locator': 'DIMM_A1', 'Size': '16 GB', 'Type': 'DDR4',
+                'Manufacturer': 'G.Skill', 'Part Number': 'F4-3200C14-16GTZ', 'Rank': '2'}
+        def dmi(*rows):
+            return '\n'.join('Handle 0x%04X, DMI type 17, 40 bytes\nMemory Device\n' % i
+                             + '\n'.join(f'  {k}: {v}' for k, v in row.items())
+                             for i, row in enumerate(rows))
+        empty = {'Locator': 'DIMM_B1', 'Size': 'No Module Installed'}
+        with patch.object(snapshots.siliconhelm, 'identity', return_value={'board_name': 'Fixture'}), patch.object(
+            snapshots.siliconhelm, 'read', side_effect=['model name : Fixture CPU', 'fixture-machine'] * 30
+        ), patch.object(snapshots.siliconhelm, 'checked') as checked:
+            # Act / Assert - an explicitly empty slot does not invalidate complete evidence.
+            checked.return_value = dmi(good, empty)
+            self.assertTrue(snapshots.hardware()['complete'])
+            # Act / Assert - unknown or missing metadata must fail closed.
+            for key, value in [('Size', 'Unknown'), ('Size', '0 MB'), ('Size', None),
+                               ('Type', 'Unknown'), ('Manufacturer', 'Not Specified'),
+                               ('Manufacturer', '0000'), ('Part Number', None),
+                               ('Part Number', 'To Be Filled By O.E.M.'), ('Locator', 'Unknown')]:
+                with self.subTest(key=key, value=value):
+                    bad = {**good, 'Locator': 'DIMM_B1'}
+                    if value is None:
+                        bad.pop(key)
+                    else:
+                        bad[key] = value
+                    checked.return_value = dmi(good, bad)
+                    platform = snapshots.hardware()
+                    self.assertFalse(platform['complete'])
+                    self.assertEqual(len(platform['dimms']), 2)
+                    s = observe([fixture()], platform)
+                    self.assertEqual(snapshots.diff(s, s)['state'], 'incomplete hardware evidence')
+
+    def test_stored_comparable_observation_rejects_restricted_or_missing_state(self):
+        # Arrange
+        fresh = observe([fixture()])
+        for state in ('suppressed', 'unknown', None):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmp:
+                bad = copy.deepcopy(fresh)
+                if state is None:
+                    bad['entries'][0].pop('state')
+                else:
+                    bad['entries'][0]['state'] = state
+                root = Path(tmp)
+                snapshots.save_private(root/'bad.json', bad)
+                args = SimpleNamespace(snapshot_action='baseline', label='bad', confirm_healthy=True)
+                with patch.object(snapshots, 'directory', return_value=root), patch.object(
+                    snapshots, 'collect', return_value=fresh
+                ) as collect:
+                    # Act / Assert - reject both direct comparison and promotion.
+                    with self.assertRaisesRegex(ValueError, 'Malformed observation'):
+                        snapshots.diff(bad, fresh)
+                    with self.assertRaisesRegex(ValueError, 'Malformed observation'):
+                        snapshots.command(args)
+                    collect.assert_not_called()
+                    self.assertFalse((root/'baseline.json').exists())
+
     def test_snapshot_requires_explicit_scope_and_rejects_path_labels(self):
         # Arrange / Act / Assert
         for name in ('../outside', 'baseline', 'a/b', ''):

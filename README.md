@@ -258,7 +258,9 @@ are not inferred to have changed. Free-text/unclassified settings and suspected
 secret labels are excluded. The scope can be partial even on a healthy system.
 Hardware and firmware fingerprints and per-question schema hashes prevent
 comparison after known identity changes; they do not prove field identity for
-writes. Live RAPL settings are intentionally not mixed into stored-answer
+writes. Missing or placeholder DIMM locator, capacity, type, manufacturer or
+part number makes hardware evidence incomplete, blocking baseline designation
+and drift comparison until reliable identity can be obtained. Live RAPL settings are intentionally not mixed into stored-answer
 snapshots. A broad change of at least five comparable entries and half of a
 complete selected scope raises a possible reset advisory, not proof of a reset.
 No restore tokens or raw EFI-variable blobs are saved. Treat snapshots and

@@ -104,7 +104,7 @@ def status(interval):
     model = next((s.split(':',1)[1].strip() for s in (read(PROC/'cpuinfo') or '').splitlines() if s.startswith('model name') and ':' in s),None)
     return {'board':identity(),'cpu_model':model,'logical_cpus':os.cpu_count(),'cpu':cpu_usage(a,b),'memory_bytes':meminfo(),'pressure':{k:read(PROC/'pressure'/k) for k in ('cpu','memory','io')},'sensors':sensors(),'cpu_policies':policies()}
 
-def parse_dimms(text):
+def parse_dimms(text, *, include_incomplete=False):
     result=[]; record=None
     fields={'Size','Locator','Type','Speed','Configured Memory Speed','Manufacturer','Part Number','Rank','Configured Voltage'}
     for line in text.splitlines():
@@ -118,7 +118,7 @@ def parse_dimms(text):
             key,value=line.strip().split(':',1)
             if key in fields: record[key]=value.strip()
     if record: result.append(record)
-    return [d for d in result if d.get('Size') and d['Size'] != 'No Module Installed']
+    return [d for d in result if d.get('Size') != 'No Module Installed' and (include_incomplete or d.get('Size'))]
 
 def parse_spd(text):
     fields=('Maximum module speed','Size','Ranks','Module Nominal Voltage','Module Manufacturer','DRAM Manufacturer','Part Number','AA-RCD-RP-RAS (cycles)')
