@@ -109,6 +109,7 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   if (StrCmp(Args->Argv[1], L"change") == 0) { Expected = 18; Proposed = 19; }
   else if (StrCmp(Args->Argv[1], L"restore") == 0) { Expected = 19; Proposed = 18; }
   else if (StrCmp(Args->Argv[1], L"verify") == 0) { Expected = 18; Verify = TRUE; }
+  else if (StrCmp(Args->Argv[1], L"verify-changed") == 0) { Expected = 19; Verify = TRUE; }
   else {
     Print(L"SH_LAB unknown phase\r\n");
     return EFI_INVALID_PARAMETER;
@@ -131,13 +132,14 @@ EFI_STATUS EFIAPI UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
   if (EFI_ERROR(Status)) goto Done;
   if (Before != Expected) {
     Print(L"SH_LAB unexpected before=%u expected=%u\r\n", Before, Expected);
+    Print(L"SH_EXPECTATION_REJECT_OK\r\n");
     Status = EFI_ABORTED;
     goto Done;
   }
   Status = EFI_ABORTED;
   Print(L"SH_EXTRACT_OK value=%u\r\n", Before);
   if (Verify) {
-    Print(L"SH_RESTORED_PERSISTENCE_OK\r\n");
+    Print(Expected == 19 ? L"SH_CHANGED_PERSISTENCE_OK\r\n" : L"SH_RESTORED_PERSISTENCE_OK\r\n");
     Status = EFI_SUCCESS;
     goto Done;
   }

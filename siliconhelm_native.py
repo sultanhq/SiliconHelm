@@ -192,10 +192,12 @@ def forms(data,package,base):
             if closed==0x0e:
                 for r in local:
                     r['store']=stores.get(r['varstore_id'])
+                    r['vendor_extension_present']=vendor_extension
                     # Vendor GUID opcodes may alter standard storage/encoding
                     # semantics, even outside the immediate question scope.
                     if vendor_extension:
                         r.pop('numeric_encoding', None)
+                        r.pop('standard_width_candidate', None)
                 out.extend(local); local=[]; stores={}; group=None
         else:
             if op==0x0e:
@@ -212,11 +214,18 @@ def forms(data,package,base):
             elif op==0x25 and group and length>=20:
                 ident=u16(b,2); entry={'type':'name/value','guid':guid(b[4:20])}; stores[ident]=entry if ident not in stores else None
             elif op==0x26 and group and length>=27:
-                ident=u16(b,2); entry={'type':'EFI buffer','guid':guid(b[4:20]),'size':u16(b,24),'name':b[26:].split(b'\0',1)[0].decode('ascii',errors='replace')}
+                ident=u16(b,2); entry={'type':'EFI buffer','guid':guid(b[4:20]),'attribute_mask':int.from_bytes(b[20:24],'little'),'size':u16(b,24),'name':b[26:].split(b'\0',1)[0].decode('ascii',errors='replace')}
                 stores[ident]=entry if ident not in stores else None
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
                 active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
+                # Standard Numeric/OneOf flags encode width in their low two bits.
+                # Hints only: vendor extensions invalidate them, and the raw
+                # VarStoreInfo field is never treated as a verified byte offset.
+                if op in (5,7) and length>=14 and b[13]&0xfc in (0,0x10,0x20):
+                    width=1<<(b[13]&3)
+                    if length==14+3*width:
+                        active['standard_width_candidate']=width
                 if op==7:
                     active['numeric_bounds']=unsigned_bounds(b)
                     encoding=numeric_encoding(b)
