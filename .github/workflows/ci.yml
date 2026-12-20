@@ -60,6 +60,9 @@ jobs:
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_access.py)" = 0:0:644
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_trial.py)" = 0:0:644
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_fields.py)" = 0:0:644
+          test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_writeplan.py)" = 0:0:644
+          sudo /usr/local/bin/siliconhelm bios snapshot write-readiness --help
+          sudo /usr/local/bin/siliconhelm bios snapshot write-preview --help
           sudo /usr/local/bin/siliconhelm bios snapshot fields --help
           sudo /usr/local/bin/siliconhelm bios snapshot access-paths --help
           sudo /usr/local/bin/siliconhelm bios snapshot trial-begin --help

@@ -5,6 +5,23 @@ import subprocess
 import sys
 
 PIN = '2c8449282bc07207b507a07b946e9746243fa103'
+PHASES = ('siliconhelm_restore,siliconhelm_restored,'
+          'siliconhelm_transaction/change_fixture,'
+          'siliconhelm_transaction/persist_and_restore,'
+          'siliconhelm_transaction/verify_restored')
+TRANSACTION = Path(__file__).with_name('guarded_transaction.rs')
+
+
+def transaction_output(source):
+    # Capture synthetic fixture bytes only for our transaction test, not
+    # output from unrelated upstream tests. Refuse an unexpected init layout.
+    old = '    "/tests/$test" --test-threads=1 ${filter:+"$filter"} > "$tty" 2>&1'
+    if source.count(old) != 1:
+        raise ValueError('Unexpected pinned guest init structure')
+    return source.replace(old, ('    if [ "$test" = siliconhelm_transaction ]; then\n'
+        + old.replace('--test-threads=1', '--test-threads=1 --nocapture') + '\n'
+        + '    else\n' + old + '\n    fi'))
+
 RESTORE = '''// SPDX-License-Identifier: GPL-3.0-or-later
 use uefisettings_qemu_guest::{single_response, BACKEND_HII};
 use uefisettings_qemu_guest::driver_sample::NUMERIC;
@@ -51,16 +68,20 @@ def prepare(root):
     matches=[idx for idx,line in enumerate(lines) if line.startswith('hii\t') and old in line]
     if len(matches)!=1:
         raise ValueError('Unexpected upstream scenario')
-    lines[matches[0]]=lines[matches[0]].replace(old,old+',siliconhelm_restore,siliconhelm_restored')
+    lines[matches[0]]=lines[matches[0]].replace(old,old+','+PHASES)
     cargo=q/'guest/Cargo.toml'
-    for name in ('siliconhelm_restore','siliconhelm_restored'):
+    init=q/'init'
+    init_text=transaction_output(init.read_text())
+    for name in ('siliconhelm_restore','siliconhelm_restored','siliconhelm_transaction'):
         if (q/'guest/tests'/f'{name}.rs').exists():
             raise ValueError('Unexpected existing lab test')
-    for name,source in [('siliconhelm_restore',RESTORE),('siliconhelm_restored',VERIFY)]:
+    for name,source in [('siliconhelm_restore',RESTORE),('siliconhelm_restored',VERIFY),
+                        ('siliconhelm_transaction',TRANSACTION.read_text())]:
         (q/'guest/tests'/f'{name}.rs').write_text(source)
         with cargo.open('a') as stream:
             stream.write(f'\n[[test]]\nname = "{name}"\nrequired-features = ["test-vm"]\n')
     scenario.write_text(''.join(lines))
+    init.write_text(init_text)
 
 
 def tcg_runner(source):
@@ -85,7 +106,7 @@ def enable_tcg(root):
     if runner.read_text()!=original:
         raise ValueError('Unexpected modifications to upstream QEMU runner')
     scenario=(root/'tests/qemu/scenarios.tsv').read_text()
-    if 'hii,hii_write,hii_persistence,siliconhelm_restore,siliconhelm_restored' not in scenario:
+    if 'hii,hii_write,hii_persistence,'+PHASES not in scenario:
         raise ValueError('Prepare disposable restoration scenario first')
     runner.write_text(tcg_runner(original))
 

@@ -549,7 +549,13 @@ def command(args):
     if action == 'access-paths':
         import siliconhelm_access
         return siliconhelm_access.collect(args.name)
+    if action == 'write-readiness':
+        import siliconhelm_writeplan as writeplan
+        return writeplan.collect(args.name)
     root = directory()
+    if action == 'write-preview':
+        import siliconhelm_writeplan as writeplan
+        return writeplan.preview(root, args.name, args.form_set_guid, args.question_id, args.expect, args.value)
     if action in ('trial-begin', 'trial-observe', 'trial-status', 'trial-quarantine'):
         import siliconhelm_trial
         return siliconhelm_trial.command(root, args)

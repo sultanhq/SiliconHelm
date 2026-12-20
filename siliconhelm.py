@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.20'
+VERSION = '0.4.23'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -215,6 +215,12 @@ def main(argv=None):
     p=a.add_parser('fields', help='Read-only scoped EFI field corroboration with vendor-layout hypotheses')
     p.add_argument('--name',required=True,action='append')
     p.add_argument('--compare-administrator',action='store_true',help='Compare a hypothetical administrator backend reference, not authentication')
+    p=a.add_parser('write-readiness', help='Read-only provider capabilities and ordinary trial candidates')
+    p.add_argument('--name',action='append',help='Name substring; defaults to logo and NumLock')
+    p=a.add_parser('write-preview', help='Preview one ordinary external trial; no record or write')
+    p.add_argument('--name',required=True,action='append')
+    p.add_argument('--form-set-guid',required=True); p.add_argument('--question-id',required=True,type=int)
+    p.add_argument('--expect',required=True); p.add_argument('--value',required=True)
     p=a.add_parser('trial-begin', help='Record original evidence for an operator-managed external test; no apply')
     p.add_argument('label'); p.add_argument('--name',required=True,action='append')
     p.add_argument('--form-set-guid',required=True); p.add_argument('--question-id',required=True,type=int)
