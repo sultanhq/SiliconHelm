@@ -6,6 +6,7 @@ import uuid
 
 import siliconhelm
 import siliconhelm_snapshot as snapshots
+import siliconhelm_livebaseline as live
 
 REPORT = '.boot-check.json'
 ERRORS = (siliconhelm.SiliconHelmError, OSError, ValueError, KeyError, TypeError)
@@ -82,6 +83,10 @@ def check(root):
                         # Count only actual comparable differences; partial scope never proves reset.
                         count = len(report['changed'])
                         result['broad_observed_drift'] = count >= 5 and count * 2 >= expected
+        result['runtime'] = live.check(root)
+        # Keep persistent comparison status separate; any runtime warning raises journal priority.
+        if result['runtime']['severity'] == 'warning':
+            result['severity'] = 'warning'
         result['checked_utc'] = snapshots.now()
         snapshots.save_private(path, result, replace=True)
         return summary(result)
@@ -92,7 +97,8 @@ def check(root):
 def summary(result):
     """Journal-safe status: no setting values, IDs, baseline labels or raw errors."""
     comparison = result.get('comparison') or {}
-    return {'status': result['status'], 'severity': result['severity'],
+    runtime = live.summary(result.get('runtime', {'state': 'runtime not checked', 'severity': 'notice'}))
+    return {'status': result['status'], 'severity': result['severity'], 'runtime': runtime,
             'unchanged': comparison.get('unchanged', 0),
             'changed_count': len(comparison.get('changed', [])),
             'unknown_count': len(comparison.get('unknown', [])),
@@ -101,6 +107,8 @@ def summary(result):
             'broad_observed_drift': result.get('broad_observed_drift', False),
             'next_action': ('Review changed settings against known-good baseline; do not auto-restore.'
                             if comparison.get('changed') else
+                            'Review live runtime changes or reduced coverage; no firmware restoration.'
+                            if runtime['severity'] == 'warning' else
                             'Review unavailable or reduced evidence.' if result['severity'] == 'warning'
                             else 'No action on observed values; unknown settings remain unverified.'),
             'health_verified': False, 'write_allowed': False, 'restore_supported': False}
@@ -119,6 +127,13 @@ def status(root):
         current_baseline = bool(pointer and snapshots.digest(pointer) == result.get('baseline_digest'))
     except ERRORS:
         current_baseline = False
+    try:
+        runtime_baseline = live.baseline(root)
+        current_runtime_baseline = bool(runtime_baseline and snapshots.digest(runtime_baseline)
+                                        == (result.get('runtime') or {}).get('baseline_digest'))
+    except ERRORS:
+        current_runtime_baseline = False
     return {'current_boot': result.get('boot_id') == boot_id(), 'current_baseline': current_baseline,
+            'current_runtime_baseline': current_runtime_baseline,
             'health_verified': False, 'write_allowed': False, 'restore_supported': False,
             'report': result}

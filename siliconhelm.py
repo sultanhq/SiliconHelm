@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.9'
+VERSION = '0.4.10'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -213,6 +213,9 @@ def main(argv=None):
     a.add_parser('status'); a.add_parser('drift')
     p=a.add_parser('boot-check', help='Run read-only boot comparison'); p.add_argument('--journal',action='store_true')
     a.add_parser('boot-status', help='Read private last boot report')
+    p=a.add_parser('runtime-baseline', help='Confirm private live runtime baseline'); p.add_argument('--confirm-healthy',action='store_true'); p.add_argument('--replace',action='store_true')
+    a.add_parser('runtime-drift', help='Read-only fresh runtime comparison')
+    a.add_parser('runtime-observe', help='Read current configured runtime limits')
     b.add_parser('probe'); b.add_parser('list'); b.add_parser('hii-read',help='Optional ACPI-only HII inspection; output may contain private settings')
     p=b.add_parser('set',help='Preview an advertised enum setting; explicit apply required'); p.add_argument('name'); p.add_argument('value'); p.add_argument('--apply',action='store_true'); p.add_argument('--expect'); p.add_argument('--recovery-access',action='store_true',help='Confirm physical or working out-of-band recovery is available')
     args=parser.parse_args(argv)
