@@ -57,6 +57,10 @@ jobs:
           test "$(stat -c '%u:%g:%a' /usr/local/bin/siliconhelm)" = 0:0:755
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_livebaseline.py)" = 0:0:644
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_health.py)" = 0:0:644
+          test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_access.py)" = 0:0:644
+          test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_trial.py)" = 0:0:644
+          sudo /usr/local/bin/siliconhelm bios snapshot access-paths --help
+          sudo /usr/local/bin/siliconhelm bios snapshot trial-begin --help
           test -f /etc/systemd/system/siliconhelm-boot-check.service
           test -f /etc/systemd/system/siliconhelm-boot-check.timer
           sudo sh install.sh

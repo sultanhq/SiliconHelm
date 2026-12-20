@@ -543,7 +543,13 @@ def command(args):
     if action == 'dependencies':
         import siliconhelm_dependencies
         return siliconhelm_dependencies.collect(args.name, args.values, args.simulate_access_level)
+    if action == 'access-paths':
+        import siliconhelm_access
+        return siliconhelm_access.collect(args.name)
     root = directory()
+    if action in ('trial-begin', 'trial-observe', 'trial-status', 'trial-quarantine'):
+        import siliconhelm_trial
+        return siliconhelm_trial.command(root, args)
     if action in ('boot-check', 'boot-status'):
         import siliconhelm_bootcheck
         return siliconhelm_bootcheck.check(root) if action == 'boot-check' else siliconhelm_bootcheck.status(root)

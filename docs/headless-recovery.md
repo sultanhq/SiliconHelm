@@ -172,3 +172,38 @@ v0.4.14 adds bounded dependency expansion, native/text option corroboration,
 conservative expression evaluation, and explicitly hypothetical access
 simulations. All remain separate from drift, preflight and writes. Issue #7
 remains open. Actual Nimbus validation of the new dependency report is pending.
+
+## v0.4.15–0.4.17 progress (combined release)
+
+Nimbus v0.4.14 hardware observations: 66 questions including 21 expanded
+dependencies, 38 repeatable live backend answers, 31 suppressed settings,
+18 selectable candidates, 11 disabled, and six unknown visibility states.
+Hypothetical administrator mode reports two additional selectable power
+limits; hypothetical user mode reports four grayed-out questions. The MSI
+long/short limits both report encoded zero in those simulations while the
+earlier live RAPL limits were 65W/90W. The meaning of zero and the actual
+administrator context remain unverified. 49 conditional expressions
+remain unresolved in live evaluation. These are observations, not a write
+identity or authorization.
+
+v0.4.15 adds scoped read-only inspection of exact EFI store identities,
+the attribute header, reported size, native raw location/width hints and
+hypothetical access expressions separate from live evaluation. Neither
+presence, readability, nonvolatile attributes nor permission bits establish
+firmware write support. HII buffer access and actual browser authentication
+remain unverified; continue investigating hidden and unresolved settings
+rather than excluding them from inventory.
+
+v0.4.16 and v0.4.17 extend the disposable fixture write, stale-expectation
+rejection, readback and distinct-boot restoration/persistence checks.
+The external trial observer records original and proposed values in a private
+record that becomes immutable to the CLI at a terminal phase, repeated scoped observations, hardware/schema identity,
+runtime observations, explicit operator recovery confirmation, configured
+health-policy result and distinct boot evidence. Quarantine on mismatch,
+lost scope or unavailable evidence; boot reporting is advisory only.
+External trials are not performed or authorized by SiliconHelm. No change
+to the known-good baseline; no automatic restore; no new physical write
+primitive. Complete selective restore planning, effective-value verification,
+sustained validation and physical recovery tests remain outstanding.
+Issue #7 remains open; the initial Nimbus access-path report and actual
+virtual lab execution for this head are still required.

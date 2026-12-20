@@ -91,6 +91,10 @@ def check(root):
         result['health'] = health.check(root)
         if result['health']['severity'] == 'warning':
             result['severity'] = 'warning'
+        import siliconhelm_trial
+        result['trials'] = siliconhelm_trial.advisory(root)
+        if result['trials']['severity'] == 'warning':
+            result['severity'] = 'warning'
         result['checked_utc'] = snapshots.now()
         snapshots.save_private(path, result, replace=True)
         return summary(result)
@@ -104,7 +108,7 @@ def summary(result):
     runtime = live.summary(result.get('runtime', {'state': 'runtime not checked', 'severity': 'notice'}))
     health_summary = health.summary(result.get('health', health.unavailable('health not checked', 'notice')))
     return {'status': result['status'], 'severity': result['severity'], 'runtime': runtime,
-            'health': health_summary,
+            'health': health_summary, 'trials': result.get('trials'),
             'unchanged': comparison.get('unchanged', 0),
             'changed_count': len(comparison.get('changed', [])),
             'unknown_count': len(comparison.get('unknown', [])),
@@ -116,6 +120,8 @@ def summary(result):
                             'Review live runtime changes or reduced coverage; no firmware restoration.'
                             if runtime['severity'] == 'warning' else
                             'Review configured Linux health checks.' if health_summary['severity'] == 'warning' else
+                            'Review pending or quarantined external trials; no automatic restoration.'
+                            if (result.get('trials') or {}).get('severity') == 'warning' else
                             'Review unavailable or reduced evidence.' if result['severity'] == 'warning'
                             else 'No action on observed values; unknown settings remain unverified.'),
             'health_verified': False, 'write_allowed': False, 'restore_supported': False}

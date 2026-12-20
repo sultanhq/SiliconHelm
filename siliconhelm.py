@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.14'
+VERSION = '0.4.17'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -210,6 +210,15 @@ def main(argv=None):
     p=a.add_parser('coverage', help='Explain read-only discovery coverage without saving a snapshot'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
     p=a.add_parser('hidden', help='Inspect hidden settings and symbolic dependencies without changing baselines'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope'); p.add_argument('--values',action='store_true',help='Repeat discovery and show corroborated backend-reported values (private output)')
     p=a.add_parser('dependencies', help='Inspect scoped questions and their dependency evidence'); p.add_argument('--name',required=True,action='append'); p.add_argument('--values',action='store_true',help='Repeat discovery and evaluate supported expressions using corroborated reports'); p.add_argument('--simulate-access-level',choices=('administrator','user'),help='Explicitly hypothetical backend visibility; never firmware authentication')
+    p=a.add_parser('access-paths', help='Investigate scoped Linux EFI storage routes and access dependencies')
+    p.add_argument('--name',required=True,action='append')
+    p=a.add_parser('trial-begin', help='Record original evidence for an operator-managed external test; no apply')
+    p.add_argument('label'); p.add_argument('--name',required=True,action='append')
+    p.add_argument('--form-set-guid',required=True); p.add_argument('--question-id',required=True,type=int)
+    p.add_argument('--expect',required=True); p.add_argument('--value',required=True)
+    p.add_argument('--recovery-access',action='store_true'); p.add_argument('--confirm-external-test',action='store_true')
+    for trial_action in ('trial-observe','trial-status','trial-quarantine'):
+        p=a.add_parser(trial_action); p.add_argument('label')
     p=a.add_parser('capture'); p.add_argument('label'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
     p=a.add_parser('diff'); p.add_argument('before'); p.add_argument('after')
     p=a.add_parser('baseline'); p.add_argument('label'); p.add_argument('--confirm-healthy',action='store_true')

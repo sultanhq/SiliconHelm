@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.8 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.17 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -521,3 +521,92 @@ live access level, actual storage values, configuration eligibility or
 baseline evidence. No firmware variable writes, reboots, authentication
 changes, firmware callback execution or recovery actions are introduced.
 Detailed reports can contain private configuration information.
+
+## v0.4.15–0.4.17 — Linux access-path investigation and trial verification
+
+These three milestones are delivered together as version **0.4.17**. The
+physical write release gate [#7](https://github.com/sultanhq/SiliconHelm/issues/7)
+remains open. No new live administrator authentication, persistent write,
+automatic reboot or restore mechanism is included.
+
+### v0.4.15: investigate access routes from Linux
+
+```sh
+sudo siliconhelm bios snapshot access-paths --name "Power Limit" --name "DRAM Frequency"
+```
+
+This repeats normal (non-simulated) HII reads, expands dependencies, and
+correlates a uniquely identified repeated native store against the exact
+EFI variable name and GUID in Linux. For matching scoped buffer/EFI-buffer
+stores only, a read-only file descriptor reads the four-byte efivarfs
+attribute header ([Linux efivarfs documentation](https://docs.kernel.org/filesystems/efivarfs.html)).
+The report separates namespace presence, readable attributes, nonvolatile
+and runtime flags, declared/observed size, and raw IFR location/width hints.
+It does not read or export variable payload bytes, interpret an unverified
+offset, open a variable for writing or alter file attributes. Backend
+observations may separately read firmware as in earlier versions.
+
+A matching HII buffer name does not establish the ConfigAccess routing
+contract. A filesystem write bit does not prove firmware write permission.
+Nonvolatile attributes do not prove that a particular setting survives
+reboot. Vendor GUID extensions withhold standard width hints. Explicit
+AMI SystemAccess diagnostic mappings can be evaluated hypothetically for
+single-reference expressions, separately from live observations; no assumed
+role is treated as an authenticated administrator.
+
+### v0.4.16–0.4.17: controlled experiment evidence
+
+The disposable OVMF lab is the only new write test executing changes,
+and it uses virtual firmware only. It now requires
+immediate readback, rejects a stale expected value in the same guest boot,
+checks the changed value on a separate boot, restores the fixture and
+checks the original on another boot. The pinned upstream Linux guest tests
+also exercise write/readback/persistence/restoration. Neither lab proves
+MSI/AMI administrator access or write compatibility.
+
+A separate, opt-in **external trial observer** records the before/after
+evidence on Linux for an independently approved operator-managed change.
+It is **not** an apply token or a recommendation to modify any setting.
+Use only a previously verified safe, reversible ordinary BIOS setting
+with tested physical/out-of-band recovery and a passing configured Linux
+health policy. Do not use hidden/restricted, memory training, voltage,
+boot/security or unknown power settings for physical experimentation.
+Normal-mode comparable numeric/enum observations and an explicit original
+and proposed value are required; no simulated access or hidden setting is
+made eligible.
+
+Commands (replace placeholders only after agreeing a suitable test):
+
+```sh
+sudo siliconhelm bios snapshot trial-begin TEST_LABEL --name "VERIFIED_SETTING_SCOPE" --form-set-guid FORM_SET_UUID --question-id QUESTION_ID --expect ORIGINAL --value PROPOSED --recovery-access --confirm-external-test
+sudo siliconhelm bios snapshot trial-observe TEST_LABEL
+sudo siliconhelm bios snapshot trial-status TEST_LABEL
+sudo siliconhelm bios snapshot trial-quarantine TEST_LABEL
+```
+
+The begin command only saves a private record. After an independently
+approved external change, observe its reported value; observe again after
+a distinct Linux boot. After independently restoring the original, observe
+it and observe again after another distinct boot. Do not use the observer
+to decide whether an unverified write is safe. No trial command performs
+a BIOS edit or restarts the computer. A same-boot persistence check
+waits rather than claiming success. A mismatch, incompatible hardware or
+schema, changed comparable scope, missing evidence or failed health policy
+quarantines the trial. A quarantined/completed trial is immutable to these
+commands and never automatically replayed. Only one pending trial is
+allowed. Keep the private records backed up off-host; raw firmware data
+is not a restorable backup.
+
+Every successful observation records separate scoped firmware and runtime
+evidence plus point-in-time Linux health checks and the Linux boot ID.
+Runtime differences are advisory; observation of the same backend answer
+on multiple boots is not proof of an independently verified stored byte,
+effective behaviour, stability, administrator access, or Linux write
+capability. The boot service reports pending/quarantined trial counts but
+never advances or restores a trial automatically. No baseline promotion.
+If Linux never boots, software cannot recover the platform.
+
+Nimbus initial acceptance: run the new access-path report over SSH, then
+the existing boot-check service and inspect its journal. This requires
+no reset, change, or reboot. A physical external trial is a later optional
+step, after evidence and recovery review.

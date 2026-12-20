@@ -45,3 +45,18 @@ class UefiLabTests(unittest.TestCase):
         self.assertIn('DevicePath, NULL, &Current', reader)
         self.assertIn('ConfigToBlock(Routing, Current,', reader)
         self.assertNotIn('ConfigToBlock(Routing, Result,', reader)
+
+    def test_independent_changed_boot_and_stale_expectation_check(self):
+        # Arrange - inspect the lab-only runner and fixture guard.
+        runner = (UEFI / 'run.sh').read_text()
+        source = (UEFI / 'SiliconHelmLab.c').read_text()
+        # Act
+        phases = re.search(r'for phase in (.+); do', runner).group(1).split()
+        guard = source.index('if (Before != Expected)')
+        route = source.index('Routing->RouteConfig(')
+        # Assert
+        self.assertEqual(phases, ['change', 'verify-changed', 'restore', 'verify'])
+        self.assertLess(guard, route)
+        self.assertIn('SH_EXPECTATION_REJECT_OK', runner)
+        self.assertIn('SH_CHANGED_PERSISTENCE_OK', runner)
+        self.assertIn('SH_RESTORED_PERSISTENCE_OK', runner)
