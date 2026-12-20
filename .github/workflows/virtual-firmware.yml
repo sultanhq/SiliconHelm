@@ -82,7 +82,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: SiliconHelm-0.4.13-discovery-x64
+          name: SiliconHelm-0.4.14-discovery-x64
           path: |
             ${{ runner.temp }}/sh-efi/SiliconHelm.efi
             ${{ runner.temp }}/sh-efi/EDK2-License.txt

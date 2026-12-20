@@ -55,10 +55,10 @@ def classify(row, *, simulated=False, offline=False):
     return decision('EFI storage candidate','Runtime access, storage layout, backend write semantics and recovery still require validation')
 
 
-def collect_rows():
+def collect_rows(*, dependency_metadata=False, access_level=None):
     # Only the same trusted read commands as the existing TUI. No apply API.
     from siliconhelm_tui import parse_hii
-    raw,_,warning,filtered=firmware.collect_enhanced()
+    raw,forms_text,warning,filtered=firmware.collect_enhanced(access_level) if access_level is not None else firmware.collect_enhanced()
     rows=parse_hii(raw)
     records=[]
     notes=[warning] if warning else []
