@@ -25,7 +25,7 @@ MAX_GUID_SHAPES=64
 def guid(b): return str(uuid.UUID(bytes_le=b)).upper()
 def u16(b,i): return struct.unpack_from('<H',b,i)[0]
 
-def parse(data):
+def parse(data, *, trial_scan=None):
     if not data or len(data)>MAX: raise siliconhelm.SiliconHelmError('Invalid HII database size')
     records=[]; pos=0
     while pos<len(data):
@@ -39,7 +39,7 @@ def parse(data):
             if end-p<4: raise siliconhelm.SiliconHelmError('Truncated package')
             n=int.from_bytes(data[p:p+3],'little'); kind=data[p+3]
             if n<4 or p+n>end: raise siliconhelm.SiliconHelmError('Invalid HII package length')
-            if kind==2: records.extend(forms(data[p+4:p+n],package,p+4))
+            if kind==2: records.extend(forms(data[p+4:p+n],package,p+4, trial_scan=trial_scan))
             p+=n
         pos=end
     if not records: raise siliconhelm.SiliconHelmError('No supported native question headers')
@@ -218,19 +218,37 @@ def guid_inventory(shapes, overflow):
                 all(shape['semantic'] == 'label' for shape in result)}
 
 
-def forms(data,package,base):
-    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False; extensions=Counter(); extension_overflow=False
+def forms(data,package,base, *, trial_scan=None):
+    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False; extensions=Counter(); extension_overflow=False; refs=[]; declarations=[]
     while pos<len(data):
         if len(data)-pos<2: raise siliconhelm.SiliconHelmError('Truncated IFR opcode')
         op=data[pos]; length=data[pos+1]&127; scoped=bool(data[pos+1]&128)
         if length<2 or pos+length>len(data): raise siliconhelm.SiliconHelmError('Invalid IFR opcode length')
         b=data[pos:pos+length]
+        # Optional narrow trial inventory. Preserve ordinary parser output
+        # and snapshot schemas; no native bytes are exported.
+        if trial_scan is not None:
+            if op == 0x29 and (length != 2 or scoped):
+                raise siliconhelm.SiliconHelmError('Malformed trial END opcode')
+            if active is not None and op != 0x29:
+                active['trial_shape']['children'].append([op, length, scoped])
+            # Standard question headers, including unsupported scalar types.
+            if group and form is not None and op in (5,6,7,8,0x0c,0x0f,0x1a,0x1b,0x1c,0x23):
+                if length < 13:
+                    raise siliconhelm.SiliconHelmError('Short trial question header')
+                refs.append((u16(b,6), u16(b,8), u16(b,10)))
         if op==0x29:
             if not stack: raise siliconhelm.SiliconHelmError('Unbalanced IFR scopes')
             closed,_,_=stack.pop()
             if closed in TYPES: active=None
             if closed==1: form=None
             if closed==0x0e:
+                if trial_scan is not None:
+                    trial_scan.append({'package': package, 'guid': group,
+                        'stores': declarations,
+                        'refs': [{'id': qid, 'store': stores.get(sid), 'store_id': sid, 'offset': offset}
+                                 for qid, sid, offset in refs],
+                        'extensions': guid_inventory(extensions, extension_overflow)})
                 for r in local:
                     r['store']=stores.get(r['varstore_id'])
                     r['vendor_extension_present']=vendor_extension
@@ -244,7 +262,7 @@ def forms(data,package,base):
         else:
             if op==0x0e:
                 if length<23 or group is not None or not scoped: raise siliconhelm.SiliconHelmError('Invalid formset')
-                group=guid(b[2:18]); stores={}; local=[]; vendor_extension=False; extensions=Counter(); extension_overflow=False
+                group=guid(b[2:18]); stores={}; local=[]; refs=[]; declarations=[]; vendor_extension=False; extensions=Counter(); extension_overflow=False
             elif op==0x5f and group:
                 vendor_extension=True
                 shape=guid_shape(b, scoped)
@@ -258,11 +276,13 @@ def forms(data,package,base):
             elif op==0x24 and group and length>=23:
                 ident=u16(b,18); entry={'type':'buffer','guid':guid(b[2:18]),'size':u16(b,20),'name':b[22:].split(b'\0',1)[0].decode('ascii',errors='replace')}
                 stores[ident]=entry if ident not in stores else None
+                if trial_scan is not None: declarations.append(entry)
             elif op==0x25 and group and length>=20:
                 ident=u16(b,2); entry={'type':'name/value','guid':guid(b[4:20])}; stores[ident]=entry if ident not in stores else None
             elif op==0x26 and group and length>=27:
                 ident=u16(b,2); entry={'type':'EFI buffer','guid':guid(b[4:20]),'attribute_mask':int.from_bytes(b[20:24],'little'),'size':u16(b,24),'name':b[26:].split(b'\0',1)[0].decode('ascii',errors='replace')}
                 stores[ident]=entry if ident not in stores else None
+                if trial_scan is not None: declarations.append(entry)
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
                 active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
@@ -284,6 +304,9 @@ def forms(data,package,base):
                     if encoding is not None:
                         active['numeric_encoding']=encoding
                 active['condition_expressions']=[{'kind': CONDITIONS[x], **expr} for x,_,expr in stack if x in CONDITIONS]
+                if trial_scan is not None:
+                    active['trial_shape']={'ancestors': [x for x,_,_ in stack],
+                                           'children': [], 'scoped': scoped}
                 local.append(active)
                 if not scoped: active=None
             elif op==0x09 and active is not None and length>=6:
@@ -341,10 +364,10 @@ def attach_candidates(text_forms, native):
     return count
 
 
-def read_file(path):
+def read_file(path, *, trial_scan=None):
     p=Path(path)
     if not p.is_file() or p.stat().st_size>MAX: raise siliconhelm.SiliconHelmError('Expected bounded HII database file')
-    return parse(p.read_bytes())
+    return parse(p.read_bytes(), trial_scan=trial_scan)
 
 
 def main(argv=None):

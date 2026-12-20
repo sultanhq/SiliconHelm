@@ -55,7 +55,7 @@ def classify(row, *, simulated=False, offline=False):
     return decision('EFI storage candidate','Runtime access, storage layout, backend write semantics and recovery still require validation')
 
 
-def collect_rows(*, dependency_metadata=False, access_level=None):
+def collect_rows(*, dependency_metadata=False, access_level=None, trial_scan=None):
     # Only the same trusted read commands as the existing TUI. No apply API.
     from siliconhelm_tui import parse_hii
     raw,forms_text,warning,filtered=firmware.collect_enhanced(access_level) if access_level is not None else firmware.collect_enhanced()
@@ -66,7 +66,7 @@ def collect_rows(*, dependency_metadata=False, access_level=None):
         with tempfile.TemporaryDirectory(prefix='siliconhelm-assess-') as tmp:
             path=Path(tmp)/'hiidb.bin'
             siliconhelm.checked(str(firmware.trusted_backend()),'hii','extract-db',str(path),timeout=120)
-            records=native.read_file(path)
+            records=native.read_file(path, trial_scan=trial_scan) if trial_scan is not None else native.read_file(path)
     except (siliconhelm.SiliconHelmError,OSError,ValueError) as exc:
         notes.append('Native extraction unavailable: '+str(exc))
     evidence.annotate(rows,parse_hii(filtered) if filtered is not None else [],records,enhanced=filtered is not None)

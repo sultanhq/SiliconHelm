@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.23 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.24 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -127,7 +127,7 @@ The snapshots may not reflect the running system. Explicit offline snapshot mode
 
 ## Firmware safety and limitations
 
-HII and fan previews cannot be applied. Native metadata is experimental: question IDs, raw storage fields and conditional scopes are not proof of identity, writability or applicability. The internal parser evaluates only standalone literal TRUE/FALSE conditions experimentally; compatible external backends can supply additional evidence. Other expressions remain unknown, and neither a literal assessment nor the absence of a supported active condition proves applicability. Vendor-specific bitfields and hidden options may not be understood. No raw EFI writes, AMI import, fan hardware writes, BIOS flashing, automatic reboot or recovery automation are implemented. The supported fwupd enumeration-write path and runtime governor controls require explicit actions; firmware changes require tested physical or out-of-band recovery. Review all settings and platform compatibility before proceeding.
+Generic HII and fan previews cannot be applied. The narrowly scoped experimental NumLock procedure in v0.4.24 below is a separate gated operation. Native metadata is experimental: question IDs, raw storage fields and conditional scopes are not proof of identity, writability or applicability. The internal parser evaluates only standalone literal TRUE/FALSE conditions experimentally; compatible external backends can supply additional evidence. Other expressions remain unknown, and neither a literal assessment nor the absence of a supported active condition proves applicability. Vendor-specific bitfields and hidden options may not be understood. No raw EFI writes, AMI import, fan hardware writes, BIOS flashing, automatic reboot or recovery automation are implemented. The supported fwupd enumeration-write path and runtime governor controls require explicit actions; firmware changes require tested physical or out-of-band recovery. Review all settings and platform compatibility before proceeding.
 
 Diagnostic snapshots live under `/var/lib/siliconhelm/snapshot-*` with private permissions. They are **not restorable NVRAM backups** and must never be imported as such. Firmware exports may contain private machine data: do not publish them.
 
@@ -789,3 +789,112 @@ A successful external observation is not, on its own, proof that Linux
 performed the write. Physical Linux write/administrator authority remains
 an explicit outstanding acceptance gate, not a feature enabled by this
 release.
+
+
+## v0.4.24 — first physical Linux write experiment (MSI Nimbus only)
+
+Issue [#7](https://github.com/sultanhq/SiliconHelm/issues/7) remains open.
+This is not general BIOS write support. The only candidate is the ordinary
+Bootup NumLock State question 3201 in the measured H410M-A PRO (MS-7C89)
+BIOS 1.91. The restricted alias 3324 is corroborated, never written or
+used as authority. The experimental scanner requires repeated complete
+option encodings (On=1, Off=0), a matching existing Setup variable of the
+measured size, the two expected offset-zero references, benign measured
+Tiano classifications and a simple literal enum without write expressions.
+Unknown or extra ranges, flags, callbacks, conditions and layouts fail
+closed. Generic preflight and overlap guards are unchanged.
+
+The source-reviewed LinuxBoot 0.1.6 implementation
+([exact selector](https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/src/main.rs#L366-L377),
+[existing-variable patch](https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/src/lib/hii/efivarfs.rs#L220-L280),
+[immutability guard](https://github.com/linuxboot/uefisettings/blob/2c8449282bc07207b507a07b946e9746243fa103/src/lib/chattr.rs#L126-L172))
+temporarily clears Linux's immutable flag for unknown EFI variables and
+attempts to restore it on drop. That restoration is best effort upstream,
+so the experiment demands the original immutable flag before and after
+each actual write. It uses the exact measured executable hash and version;
+the hash is not proof of the build's provenance. Verify the installed
+backend was built from the reviewed source before confirming it. No raw
+write/open, manual immutable removal, unsafe flag, simulated administrator,
+volatile write, arbitrary setting/offset, or new variable is exposed by
+SiliconHelm. The backend write is not an atomic compare-and-swap; do not
+run other firmware tools concurrently.
+
+**Only after maintainer review, actual green virtual lab/CI and with a
+maintenance window, confirmed physical BIOS recovery and known-good
+baselines**, run the following commands individually. Preparation is
+read-only. Back up important data and record boot/storage settings locally
+before proceeding; a CMOS reset is not guaranteed to recover every fault.
+
+1. Record the original On value, hardware, baselines, schemas and the
+   private masked full-store fingerprint (no raw store backup/export).
+
+   ```sh
+   sudo siliconhelm bios snapshot numlock-prepare --confirm-recovery --confirm-backend
+   ```
+
+2. Use the physical firmware UI to change **only** Bootup NumLock State
+   from On to Off, save, and boot Linux. Wait for the configured health
+   policy's minimum uptime (120 seconds on Nimbus). Independently
+   corroborate the changed ordinary answer and candidate byte on a
+   distinct boot; the rest of Setup must match, including attributes.
+
+   ```sh
+   sudo siliconhelm bios snapshot numlock-calibrate --confirm-bios-change
+   ```
+
+3. If and only if the result is `calibrated`, explicitly restore the
+   original On via Linux. The private journal is persisted before
+   invoking the backend. An immediate complete Setup comparison permits
+   only the one intended byte change, requires ordinary answer readback
+   and immutable flag restored, and verifies existing health/baseline
+   scope. No automatic reboot.
+
+   ```sh
+   sudo siliconhelm bios snapshot numlock-write --expect Off --value On --confirm-write
+   ```
+
+4. Only if `calibration restoration written` is reported, manually reboot,
+   wait for minimum uptime, then verify persistence:
+
+   ```sh
+   sudo siliconhelm bios snapshot numlock-observe
+   ```
+
+   `calibration restored` is the first Linux write and persistent
+   restoration milestone. The first change was performed manually in
+   the BIOS; this does not yet establish a complete Linux-only cycle.
+
+5. Optional separate Linux-only cycle, after reviewing the preceding
+   result. Run the following separately; only reboot after successful
+   immediate readback and observe after each distinct boot and minimum
+   uptime:
+
+   ```sh
+   sudo siliconhelm bios snapshot numlock-write --expect On --value Off --confirm-write
+   # Manually reboot only after "alternate written", then wait for health policy.
+   sudo siliconhelm bios snapshot numlock-observe
+   # Only after "alternate persisted":
+   sudo siliconhelm bios snapshot numlock-write --expect Off --value On --confirm-write
+   # Manually reboot only after "original written", then wait for health policy.
+   sudo siliconhelm bios snapshot numlock-observe
+   ```
+
+   `complete` records both Linux-originated changes and original-value
+   persistence. It is not proof that other settings, actual keyboard
+   behavior, administrator access or arbitrary restore are supported.
+
+```sh
+sudo siliconhelm bios snapshot numlock-status
+```
+
+No phase runs automatically. A stale, interrupted, refused or mismatched
+write is not retried automatically; an interrupted or quarantined private
+journal cannot be replayed or replaced by this interface. Inspect the
+firmware locally, manually restore On if necessary, and retain the journal
+for review. The boot service only reports its advisory state. Other-byte
+changes across boots (including legitimate firmware changes), absent
+alias metadata, unknown flags or baseline drift deliberately stop this
+experiment. No general recovery guarantee, automatic baseline promotion
+or automatic restore is provided. Automated tests mock the physical
+writer; the existing OVMF lab verifies the separate disposable transaction,
+not this MSI-specific hardware path.

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.23'
+VERSION = '0.4.24'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -227,6 +227,14 @@ def main(argv=None):
     p.add_argument('--expect',required=True); p.add_argument('--value',required=True)
     p.add_argument('--recovery-access',action='store_true'); p.add_argument('--confirm-external-test',action='store_true')
     p.add_argument('--require-field-evidence',action='store_true',help='Require the same nonvolatile candidate field and alternate encodings throughout the external trial')
+    p=a.add_parser('numlock-prepare', help='Record experimental MSI NumLock baseline, no write')
+    p.add_argument('--confirm-recovery',action='store_true'); p.add_argument('--confirm-backend',action='store_true')
+    p=a.add_parser('numlock-calibrate', help='Corroborate a manual physical BIOS change after reboot')
+    p.add_argument('--confirm-bios-change',action='store_true')
+    p=a.add_parser('numlock-write', help='Explicitly perform the next experimental NumLock write')
+    p.add_argument('--confirm-write',action='store_true'); p.add_argument('--expect',required=True,choices=('On','Off')); p.add_argument('--value',required=True,choices=('On','Off'))
+    a.add_parser('numlock-observe', help='Verify the last experimental write after a distinct boot')
+    a.add_parser('numlock-status', help='Read experimental NumLock journal without writing firmware')
     for trial_action in ('trial-observe','trial-status','trial-quarantine'):
         p=a.add_parser(trial_action); p.add_argument('label')
     p=a.add_parser('capture'); p.add_argument('label'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
@@ -274,6 +282,9 @@ def main(argv=None):
                 print(('<4>' if result['severity'] == 'warning' else '<5>') + json.dumps(result))
             else:
                 show(result)
+            if (args.snapshot_action in ('numlock-calibrate','numlock-write','numlock-observe')
+                    and result.get('state') in ('quarantined','write interrupted')):
+                return 2
         elif args.action=='probe': show(probe())
         elif args.action=='list': show(fw_settings())
         elif args.action=='hii-read': print(hii_read())

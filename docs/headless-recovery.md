@@ -282,3 +282,29 @@ test physical recovery before authorizing its change. Keep issue #7 open
 until actual Linux write, readback, persistence and restoration are
 demonstrated on the hardware. No automatic restore, boot or baseline
 promotion.
+
+
+## v0.4.24 physical NumLock experiment
+
+Nimbus .23 evidence: both ordinary question 3201 and restricted alias
+3324 independently reported On and matched one candidate storage byte;
+the latter gates visibility through SystemAccess question 4136, whose
+actual variable was absent or ambiguous in Linux. This does not establish
+administrator access. The owner confirmed physical BIOS access and reset
+capability. The ordinary alias pair must still corroborate both option
+encodings and complete simple native shapes before the trial can prepare.
+
+The experimental path is limited to the reviewed MSI model/BIOS, the
+observed backend hash and exact ordinary NumLock question. It records
+the original before an operator's physical BIOS-UI calibration (On to
+Off) then uses the separately installed backend to restore On only
+after independent cross-boot calibration. Explicit phase-specific
+confirmation is required for each Linux write, followed by exact immediate
+whole-store comparison, immutable-flag checks and distinct-boot persistence.
+An optional Linux-only On/Off/On cycle follows the first persistent
+restoration. Unknown or mismatched evidence stops the experiment.
+A private journal is committed before mutation and interrupted/failed
+attempts are never replayed. See README for the individual commands.
+There is no automatic recovery, reboot or baseline promotion. The
+existing virtual fixture does not prove physical firmware behavior.
+Issue #7 remains open pending physical evidence and administrator work.

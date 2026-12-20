@@ -553,6 +553,9 @@ def command(args):
         import siliconhelm_writeplan as writeplan
         return writeplan.collect(args.name)
     root = directory()
+    if action.startswith('numlock-'):
+        import siliconhelm_numlock
+        return siliconhelm_numlock.command(root, args)
     if action == 'write-preview':
         import siliconhelm_writeplan as writeplan
         return writeplan.preview(root, args.name, args.form_set_guid, args.question_id, args.expect, args.value)

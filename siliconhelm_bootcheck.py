@@ -93,6 +93,10 @@ def check(root):
             result['severity'] = 'warning'
         import siliconhelm_trial
         result['trials'] = siliconhelm_trial.advisory(root)
+        import siliconhelm_numlock
+        result['trials']['physical_numlock'] = siliconhelm_numlock.advisory(root)
+        if result['trials']['physical_numlock']['severity'] == 'warning':
+            result['trials']['severity'] = 'warning'
         if result['trials']['severity'] == 'warning':
             result['severity'] = 'warning'
         result['checked_utc'] = snapshots.now()
