@@ -107,3 +107,19 @@ separate live runtime baseline/drift observations, checked by the existing
 opt-in boot service. Old BIOS baselines are retained. Runtime values are
 not persistent firmware evidence, and unsupported or lost fields are not
 inferred. Restore and transaction gates in issue #7 remain open.
+
+## v0.4.11 progress
+
+Nimbus v0.4.10 physical validation passed: the installed CLI captured the
+separate runtime baseline (24 comparable, one unknown), fresh comparison
+reported 24 unchanged and no lost coverage, and the systemd service completed
+with 15 persistent BIOS observations unchanged and 30 unknown. No writes.
+Automatic invocation on a subsequent actual reboot remains to be verified.
+
+v0.4.11 adds an explicit local Linux health policy and point-in-time boot
+observations, with missing evidence failing closed. Service unit state,
+manager state, uptime, available root space/RAM and Intel package temperature
+are checked against operator-selected scope and thresholds. No implicit
+policy or automatic restore; general health_verified stays false.
+Application-level probes, sustained stability, transaction quarantine and
+selective restore planning remain outstanding under issue #7.

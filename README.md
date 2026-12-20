@@ -354,3 +354,45 @@ can legitimately change under OS power policies and kernel drivers. Runtime
 drift is not evidence of a CMOS reset or proof of persistent BIOS changes.
 No settings are applied or restored, no health verification is claimed, and
 hardware or firmware changes require fresh baseline confirmation.
+
+## v0.4.11 — opt-in post-boot Linux health policy
+
+Choose essential **systemd service units** and advisory limits appropriate to
+your own machine. The following example is not a universal hardware safety
+profile; inspect your system and choose the thresholds yourself.
+
+```sh
+sudo siliconhelm bios snapshot health-configure \
+  --service ssh.service --service docker.service \
+  --max-cpu-temp-c 85 --min-root-free-percent 10 \
+  --min-memory-available-percent 10 --min-uptime-seconds 120
+sudo siliconhelm bios snapshot health-policy
+sudo siliconhelm bios snapshot health-check
+sudo systemctl start siliconhelm-boot-check.service
+sudo siliconhelm bios snapshot boot-status
+```
+
+No policy is created or changed by installation. Replace a saved policy only
+with explicit `--replace` and the complete set of desired services/thresholds.
+The existing boot timer uses the saved policy on its next run; there is no
+automatic restart, remediation, baseline promotion or additional timer.
+
+The health report observes systemd's manager state, load/active state of the
+selected services, Linux uptime, available root filesystem blocks, available
+RAM and the maximum observed Intel coretemp package temperature. Missing
+or unsupported sensors and unavailable service state are unknown, not passed.
+An active unit may be a successful exited oneshot; active does not prove
+application availability, container health, or network reachability. The
+temperature check does not cover VRMs or guarantee cooling safety. Other CPU
+sensor types are not guessed. Thresholds are advisory and do not alter hardware.
+
+`policy_passed` means every configured check returned a passing observation
+at that instant. It does **not** establish validated sustained stability,
+application health, safe firmware write eligibility or a successful future
+boot; `health_verified` remains false. Health evidence and baseline drift are
+reported separately. Failures, unknown evidence and invalid policy raise the
+journal severity, and only counts/status are written to the journal.
+The detailed private report can be read with `boot-status`, which also
+indicates whether the report matches the current boot and health policy.
+
+There is no support for automatic rollback or persistent BIOS writes yet.
