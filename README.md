@@ -396,3 +396,42 @@ The detailed private report can be read with `boot-status`, which also
 indicates whether the report matches the current boot and health policy.
 
 There is no support for automatic rollback or persistent BIOS writes yet.
+
+## v0.4.12 — native numeric observation and coverage diagnostics
+
+From Linux over SSH, inspect exactly why scoped BIOS questions are or are not
+comparable, without creating a snapshot or replacing any baseline:
+
+```sh
+sudo siliconhelm bios snapshot coverage --name 'Power Limit' --name 'DRAM Frequency'
+```
+
+The report counts each matching row once (even when filters overlap), reports
+missing/ambiguous identity, unavailable normal-mode observations, conflicting
+backend reads, callback/restriction evidence and unsupported values separately.
+It includes native kind, storage type and visibility where known. Sensitive
+names are omitted and counted; no stored answers, raw variables or hardware
+fingerprints are printed by this command. Firmware question labels can
+themselves contain values; keep detailed reports private.
+
+The native parser additionally recognises standard signed decimal and
+unsigned hexadecimal numeric bounds (UEFI 2.10A, EFI_IFR_NUMERIC). Snapshot
+observations can compare those values only with unique native identity,
+matching normal/inclusive backend answers, supported buffer storage, supported
+matching flags and an in-range, step-aligned number. Hexadecimal requires an
+explicit 0x prefix; new numeric observations are normalized to decimal for
+comparison. Unknown vendor GUID opcodes anywhere in the form-set withhold the
+new encoding evidence conservatively. No raw variable data or guessed offsets
+are read by SiliconHelm. Numeric previews and configuration preflight still
+use the old unsigned-decimal-only rules.
+
+Existing unsigned-decimal and enum schema hashes and saved baselines are
+preserved. Newly supported native numeric encodings have distinct schema
+evidence; previously unknown fields cannot be retroactively established as
+unchanged. Capture a new labelled snapshot if coverage improves, inspect the
+diff, and explicitly confirm a new healthy baseline only when appropriate.
+No automatic promotion, restore, write support or reboot is introduced.
+
+A coverage report diagnoses the actual installed backend and firmware. Some
+boards, including vendor-specific AMI forms, may gain no new comparables;
+no reduction in unknown settings is guaranteed without physical validation.

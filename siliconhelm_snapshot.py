@@ -109,10 +109,74 @@ def hardware():
             'complete': complete}
 
 
-def observe(rows, filters, platform, notes=()):
+def numeric_observation(row):
+    """Additional inspection-only numeric formats; never used by preflight."""
+    if evidence.numeric_bounds(row) is not None:
+        return row['question']['answer']
+    native = row.get('direct_native') or {}
+    encoding = native.get('numeric_encoding')
+    flags = row['question'].get('flags')
+    native_flags = native.get('flags')
+    if (not isinstance(flags, list) or any(f != 'RESET_REQUIRED' for f in flags)
+            or type(native_flags) is not int or native_flags not in (0, 0x10)
+            or ('RESET_REQUIRED' in flags) != bool(native_flags & 0x10)
+            or native.get('visibility') in ('literal suppression candidate', 'literal disabled candidate')
+            or (native.get('store') or {}).get('type') not in ('buffer', 'EFI buffer')):
+        return None
+    if not isinstance(encoding, dict):
+        return None
+    display, width, lo, hi, step = (encoding.get(k) for k in ('display', 'width', 'min', 'max', 'step'))
+    if type(width) is not int or width not in (1, 2, 4, 8) or any(type(x) is not int for x in (lo, hi, step)):
+        return None
+    bits = 8 * width
+    if display == 'signed decimal':
+        minimum, maximum = -(1 << (bits-1)), (1 << (bits-1))-1
+        pattern, base = r'-?[0-9]{1,20}', 10
+    elif display == 'unsigned hexadecimal':
+        minimum, maximum = 0, (1 << bits)-1
+        # An unprefixed answer could be a decimal backend rendering.
+        pattern, base = r'0[xX][0-9a-fA-F]{1,16}', 16
+    else:
+        return None
+    value = row['question']['answer']
+    if not (minimum <= lo <= hi <= maximum and 0 <= step < (1 << bits)
+            and re.fullmatch(pattern, value)):
+        return None
+    number = int(value, base)
+    return str(number) if lo <= number <= hi and (not step or (number-lo) % step == 0) else None
+
+
+def observation_reason(row, unique):
+    q = row['question']
+    native = row.get('direct_native') or {}
+    kind = native.get('kind')
+    state = row.get('evidence_state', 'unknown')
+    if not row.get('extended_backend'):
+        return 'extended backend unavailable'
+    if not unique:
+        return 'missing or ambiguous native identity'
+    if kind not in ('OneOf', 'Numeric', 'CheckBox'):
+        return 'unsupported native question kind'
+    if state != 'selectable candidate':
+        return row.get('evidence_reason', 'applicability not corroborated')
+    answer, _ = evidence.answer_parts(row)
+    if (q['answer'] != answer or not answer.strip() or '<' in answer or '>' in answer
+            or answer.casefold().startswith(('unknown', 'unavailable'))):
+        return 'stored answer unavailable or annotated'
+    if kind == 'Numeric':
+        if numeric_observation(row) is None:
+            return 'numeric encoding, range or step not corroborated'
+    elif answer not in row.get('filtered_options', []):
+        return 'stored answer not in corroborated options'
+    return 'comparable'
+
+
+def observe(rows, filters, platform, notes=(), *, coverage=False):
     filters = normalize_filters(filters)
     counts = evidence.key_counts(rows)
     entries = []
+    diagnostics = []
+    reasons = Counter()
     matched = Counter()
     for r in rows:
         q = r['question']
@@ -127,44 +191,65 @@ def observe(rows, filters, platform, notes=()):
         unique = bool(key and counts[key] == 1 and native.get('identity_unique') is True
                       and evidence.native_identity(native) == key)
         kind = native.get('kind')
+        ident = f'{key[0]}:{key[1]}' if unique else None
         # Never store unknown/free-text fields, passwords or raw variable bytes.
-        supported = kind in ('OneOf', 'Numeric', 'CheckBox')
-        if not supported or re.search(r'password|passphrase|secret|credential|private key|pin code', q['name'], re.I):
+        if re.search(r'password|passphrase|secret|credential|private key|pin code', q['name'], re.I):
+            reasons['sensitive field omitted'] += 1
             continue
+        reason = observation_reason(r, unique)
+        reasons[reason] += 1
+        if coverage:
+            diagnostics.append({'id': ident, 'name': q['name'], 'state': state,
+                                'native_kind': kind, 'storage_type': store.get('type'),
+                                'native_visibility': native.get('visibility'),
+                                'numeric_display': (native.get('numeric_encoding') or {}).get('display'),
+                                'reason': reason, 'comparable': reason == 'comparable'})
+        if kind not in ('OneOf', 'Numeric', 'CheckBox'):
+            continue
+        reliable = reason == 'comparable'
         answer, _ = evidence.answer_parts(r)
-        # Only normally visible, uniquely corroborated values contribute to drift.
-        reliable = bool(unique and r.get('extended_backend') and state == 'selectable candidate'
-                        and q['answer'] == answer and answer.strip()
-                        and '<' not in answer and '>' not in answer
-                        and not answer.casefold().startswith(('unknown', 'unavailable')))
-        if kind == 'Numeric':
-            reliable = reliable and evidence.numeric_bounds(r) is not None
-        else:
-            reliable = reliable and answer in r.get('filtered_options', [])
-        # Schema hash, not a storage locator or write identity.
-        schema = digest({'name': q['name'], 'package': native.get('package'),
+        if reliable and kind == 'Numeric':
+            answer = numeric_observation(r)
+        # Preserve existing schema hashes for ordinary unsigned decimal and enum
+        # observations. New numeric formats get their own encoding evidence.
+        schema_fields = {'name': q['name'], 'package': native.get('package'),
                          'form': native.get('form_id'), 'kind': kind,
                          'flags': q.get('flags'), 'native_flags': native.get('flags'),
                          'store': {k: store.get(k) for k in ('type', 'guid', 'name', 'size')},
                          'varstore_id': native.get('varstore_id'),
                          'varstore_info_raw': native.get('varstore_info_raw'),
                          'bounds': native.get('numeric_bounds'),
-                         'options': native.get('option_values')})
-        entries.append({'id': f'{key[0]}:{key[1]}' if unique else None, 'name': q['name'],
+                         'options': native.get('option_values')}
+        if kind == 'Numeric' and native.get('numeric_encoding') is not None:
+            schema_fields['numeric_encoding'] = native['numeric_encoding']
+        schema = digest(schema_fields)
+        entries.append({'id': ident, 'name': q['name'],
                         'schema_hash': schema, 'state': state, 'comparable': reliable,
                         'observed': answer if reliable else None,
                         'classification': config.classify(r)['classification']})
     entries.sort(key=lambda r: (r['id'] or '', r['name'], r['schema_hash']))
-    return {'schema': SCHEMA, 'created_utc': now(), 'filters': filters,
+    result = {'schema': SCHEMA, 'created_utc': now(), 'filters': filters,
             'hardware': platform, 'hardware_fingerprint': digest(platform),
             'matched_counts': {f: matched[f] for f in filters},
             'omitted_count': sum(1 for r in rows if any(f in r['question']['name'].casefold()
                                                        for f in filters)) - len(entries),
             'entries': entries, 'backend_note_count': len(notes), 'write_allowed': False,
             'restore_supported': False}
+    if coverage:
+        return {'mode': 'read-only BIOS coverage diagnosis', 'filters': filters,
+                'hardware_complete': platform.get('complete', False),
+                'matched_counts': result['matched_counts'],
+                'matched_questions': sum(reasons.values()),
+                'comparables': sum(r['comparable'] for r in entries),
+                'omitted_count': result['omitted_count'],
+                'reason_counts': dict(sorted(reasons.items())),
+                'questions': sorted(diagnostics, key=lambda r: (r['id'] or '', r['name'])),
+                'backend_note_count': len(notes), 'write_allowed': False, 'restore_supported': False,
+                'note': 'No unverified answers, raw variables, snapshots or baseline changes.'}
+    return result
 
 
-def collect(filters):
+def collect(filters, *, coverage=False):
     if os.geteuid() != 0:
         raise siliconhelm.SiliconHelmError('Run with sudo for live snapshot discovery')
     filters = normalize_filters(filters)
@@ -173,7 +258,7 @@ def collect(filters):
     after = hardware()
     if before != after:
         raise ValueError('Hardware evidence changed during discovery; no snapshot created')
-    return observe(rows, filters, after, notes)
+    return observe(rows, filters, after, notes, coverage=coverage)
 
 
 def validate(snapshot):
@@ -319,8 +404,10 @@ def baseline_pointer(root):
 
 
 def command(args):
-    root = directory()
     action = args.snapshot_action
+    if action == 'coverage':
+        return collect(args.name, coverage=True)
+    root = directory()
     if action in ('boot-check', 'boot-status'):
         import siliconhelm_bootcheck
         return siliconhelm_bootcheck.check(root) if action == 'boot-check' else siliconhelm_bootcheck.status(root)
