@@ -183,6 +183,41 @@ def numeric_encoding(b):
             'width': width, 'min': lo, 'max': hi, 'step': step}
 
 
+# MdeModulePkg/Include/Guid/MdeModuleHii.h in pinned EDK II 2970e569:
+# the packed Tiano header is 18 bytes, then an ExtendOpCode byte.
+# Validate the complete length and scope; an unknown subtype is not a label.
+TIANO_SHAPES = {0: (21, 'label'), 1: (24, 'banner'), 2: (21, 'timeout'),
+                3: (21, 'class'), 4: (21, 'subclass')}
+
+
+def guid_shape(b, scoped):
+    g = guid(b[2:18]) if len(b) >= 18 else 'malformed'
+    subtype = b[18] if g == TIANO_IFR_GUID and len(b) >= 19 else -1
+    known = TIANO_SHAPES.get(subtype)
+    semantic = (known[1] if known and len(b) == known[0] and not scoped
+                else 'unrecognized Tiano extension' if g == TIANO_IFR_GUID
+                else 'bit-store marker' if g == BIT_VARSTORE_GUID
+                else 'unknown extension')
+    # Only report the known label's 16-bit identifier, never vendor data.
+    label = u16(b, 19) if semantic == 'label' else -1
+    return g, len(b), scoped, subtype, semantic, label
+
+
+def guid_inventory(shapes, overflow):
+    result = []
+    for (g, size, scoped, subtype, semantic, label), count in sorted(shapes.items()):
+        shape = {'guid': g, 'opcode_length': size, 'scoped': scoped, 'count': count,
+                 'semantic': semantic}
+        if subtype >= 0:
+            shape['tiano_subtype'] = subtype
+        if label >= 0:
+            shape['label_number'] = label
+        result.append(shape)
+    return {'shapes': result, 'truncated': overflow,
+            'all_known_tiano_labels': bool(result) and not overflow and
+                all(shape['semantic'] == 'label' for shape in result)}
+
+
 def forms(data,package,base):
     pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False; extensions=Counter(); extension_overflow=False
     while pos<len(data):
@@ -199,10 +234,7 @@ def forms(data,package,base):
                 for r in local:
                     r['store']=stores.get(r['varstore_id'])
                     r['vendor_extension_present']=vendor_extension
-                    r['guid_opcode_inventory']={
-                        'shapes':[{'guid':g,'opcode_length':size,'scoped':scoped_guid,'count':count}
-                                  for (g,size,scoped_guid),count in sorted(extensions.items())],
-                        'truncated':extension_overflow}
+                    r['guid_opcode_inventory']=guid_inventory(extensions, extension_overflow)
                     # Vendor GUID opcodes may alter standard storage/encoding
                     # semantics, even outside the immediate question scope.
                     if vendor_extension:
@@ -215,7 +247,7 @@ def forms(data,package,base):
                 group=guid(b[2:18]); stores={}; local=[]; vendor_extension=False; extensions=Counter(); extension_overflow=False
             elif op==0x5f and group:
                 vendor_extension=True
-                shape=(guid(b[2:18]) if length>=18 else 'malformed',length,scoped)
+                shape=guid_shape(b, scoped)
                 if shape in extensions or len(extensions)<MAX_GUID_SHAPES:
                     extensions[shape]+=1
                 else:

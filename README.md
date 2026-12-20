@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.20 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.23 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -683,3 +683,109 @@ above and the existing boot-check service. Do not start an external trial
 until a specific safe ordinary setting, an independent edit route and
 physical recovery are agreed. Issue [#7](https://github.com/sultanhq/SiliconHelm/issues/7)
 remains the physical write release gate.
+
+
+## v0.4.21–0.4.23 — Linux write-readiness and guarded fixture transaction
+
+Combined development release **0.4.23**. The physical write gate
+[#7](https://github.com/sultanhq/SiliconHelm/issues/7) remains open.
+
+### .21: decode the actual Tiano extension subtype and observe the provider
+
+The native IFR parser distinguishes the documented Tiano label, banner,
+timeout, class and subclass opcodes by exact GUID, subtype, packed length
+and scope. The known label number is retained; unknown extension payloads
+are not exported. Equal lengths alone cannot distinguish the subtypes.
+The reference is EDK II's
+[MdeModuleHii.h at the pinned revision](https://github.com/tianocore/edk2/blob/2970e5699ba6267f3384ffab20f96647578aebc8/MdeModulePkg/Include/Guid/MdeModuleHii.h).
+Even if every observed GUID opcode is a recognized label, the report does
+not establish vendor layout, auth, or callback semantics. Existing
+conservative evidence gates stay in place. The new shape metadata can
+change field witness digests; complete or quarantine any pending field
+trial before upgrading. Existing snapshot baselines are not rewritten.
+
+```sh
+sudo siliconhelm bios snapshot fields --name "Power Limit" --name "DRAM Frequency" --compare-administrator
+sudo siliconhelm bios snapshot write-readiness
+```
+
+The latter command defaults to logo and NumLock names; repeat `--name`
+for another scope. It hashes the trusted installed LinuxBoot executable
+and checks only its version and fixed `hii get --help` / `hii set --help`
+commands, reporting whether exact identity selection, JSON, access-level
+simulation and related switches are advertised. No actual set is attempted.
+The [upstream documentation](https://github.com/linuxboot/uefisettings#ami-setup-access-level)
+explains the difference between AMI setup visibility simulation and
+firmware authentication. Root access, an advertised writer and lack of
+authenticated-write attribute are not authorization. The kernel's
+[efivarfs documentation](https://docs.kernel.org/filesystems/efivarfs.html)
+describes the protective immutable flag. Do not remove it on a physical
+machine as a discovery step.
+
+### .22: guarded, disposable Linux write transaction
+
+After the existing upstream HII write/persistence/restoration scenarios,
+the pinned virtual DriverSample fixture undergoes a separate Linux
+transaction. The lab-only Rust test checks a repeatable backend answer and
+the exact known variable/attribute/byte; records and syncs a private
+synthetic backup, rechecks before writing, invokes the upstream writer
+in ordinary mode, and demands exact whole-variable readback. A stale
+expected value is refused without invoking a set. On a distinct guest
+boot it requires the changed value, restores only that field, then checks
+the complete original bytes on another boot. The host verifier consumes
+all three logs, checks distinct boot IDs, exact backup evidence and
+byte-for-byte full-store persistence/restoration. The bytes in these logs
+are only the pinned **synthetic** fixture, not hardware data; the guest
+backup file itself is ephemeral, while the CI logs retain the synthetic
+evidence. No raw store is replayed. The fixture test is not installed by
+`install.sh` and uses no host EFI variable or host disk.
+
+The virtual test must actually pass in CI for the reviewed commit. A local
+Python test or a skipped draft workflow does not establish VM success.
+Neither the lab nor any CLI preview verifies physical Linux writes.
+
+### .23: prepare Nimbus acceptance without changing firmware
+
+`write-readiness` reports exact ordinary logo/NumLock enum candidates
+with normal-mode repeatable values, distinct encoded alternatives,
+nonvolatile store evidence and known overlap checks. Such a name is only
+a candidate for review: no setting is declared safe or writable merely
+because its label matches. Hidden/admin-only, voltage, memory, power,
+boot-order and security settings are not first-trial targets. All results
+have `write_allowed: false`, including those without a visible file-level
+barrier. A candidate may be absent on a given board.
+
+After reviewing the actual report, select one independently approved
+ordinary setting with a tested physical/out-of-band recovery path. Use
+the read-only preview (substitute exact identity and values from evidence):
+
+```sh
+sudo siliconhelm bios snapshot write-preview --name "EXACT_SETTING_NAME" --form-set-guid FORM_SET_UUID --question-id QUESTION_ID --expect ORIGINAL --value PROPOSED
+```
+
+The preview repeats the same scoped observation, encoded field witness and
+configured health checks as the external observer, requires an ordinary
+display/keyboard enum and exact original value, and creates no trial.
+It is not an apply token.
+
+Only after the lab, physical recovery, candidate review, and explicit
+operator approval, prepare the existing external observer:
+
+```sh
+sudo siliconhelm bios snapshot trial-begin TRIAL_LABEL --name "EXACT_SETTING_NAME" --form-set-guid FORM_SET_UUID --question-id QUESTION_ID --expect ORIGINAL --value PROPOSED --require-field-evidence --recovery-access --confirm-external-test
+```
+
+A separately approved external edit route must be validated for that
+specific setting first. Do not use the raw EFI field hypotheses, remove
+immutable flags, pass unsafe writer options, or use administrator simulation
+to perform a physical edit. Make the independently approved change;
+`trial-observe TRIAL_LABEL` once after the change and once after a distinct
+Linux boot; restore through that approved route and repeat the two
+observations. Review `trial-status TRIAL_LABEL` each time. Stop and quarantine
+on any mismatch, scope change, missing readback or failed health check.
+Do not reseed the baseline to make a failure pass. Software cannot run
+before Linux boots; if POST fails, the tested recovery route is required.
+A successful external observation is not, on its own, proof that Linux
+performed the write. Physical Linux write/administrator authority remains
+an explicit outstanding acceptance gate, not a feature enabled by this
+release.

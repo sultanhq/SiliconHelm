@@ -65,7 +65,7 @@ jobs:
             upstream/target/x86_64-unknown-uefi
             upstream/target/qemu-test/packages
             upstream/target/qemu-test/x86_64/driver-sample
-          key: sh-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build_env.outputs.fingerprint }}-rust1.93.1-2c8449282bc07207b507a07b946e9746243fa103-${{ hashFiles('upstream/Cargo.lock', 'upstream/tests/qemu/**', 'siliconhelm/lab/prepare.py', 'siliconhelm/.github/workflows/virtual-firmware.yml') }}
+          key: sh-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build_env.outputs.fingerprint }}-rust1.93.1-2c8449282bc07207b507a07b946e9746243fa103-${{ hashFiles('upstream/Cargo.lock', 'upstream/tests/qemu/**', 'siliconhelm/lab/**', 'siliconhelm/.github/workflows/virtual-firmware.yml') }}
       - name: Install pinned upstream toolchain
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update --target x86_64-unknown-linux-musl,x86_64-unknown-uefi
       - name: Write, reboot, restore and reboot in virtual firmware
@@ -73,6 +73,8 @@ jobs:
         run: |
           export RUSTUP_TOOLCHAIN=1.93.1
           tests/qemu/run.sh x86_64 hii
+      - name: Verify guarded Linux transaction and whole-store restoration across boots
+        run: python3 siliconhelm/lab/verify_transaction.py upstream/target/qemu-test/x86_64
       - name: Build separate discovery and lab UEFI binaries
         run: |
           bash siliconhelm/uefi/build.sh both "$RUNNER_TEMP/sh-efi"
@@ -82,7 +84,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: SiliconHelm-0.4.20-discovery-x64
+          name: SiliconHelm-0.4.23-discovery-x64
           path: |
             ${{ runner.temp }}/sh-efi/SiliconHelm.efi
             ${{ runner.temp }}/sh-efi/EDK2-License.txt

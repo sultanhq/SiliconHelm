@@ -243,3 +243,42 @@ reviewed commit. Demonstrate a verified, safe and reversible ordinary
 setting and tested physical recovery before considering any physical trial.
 Real Linux administrator authority, restricted-setting write support and
 persistent application remain separately unverified gates under issue #7.
+
+
+## v0.4.21–0.4.23 progress (combined release)
+
+Nimbus v0.4.20 acceptance found 66 questions (21 dependencies), 40 distinct
+candidate locations agreeing with the backend, including 20 suppressed
+and two hypothetical administrator-only power limit observations.
+Ten agreeing values were nonzero; 12 dependency candidates had repeatable
+bytes without a reference, two variables were absent/ambiguous, and 12
+questions had no repeatable encoded reference. No mismatch was reported
+where a reference was available; this does not prove layout. All five
+readable stores showed an immutable file flag, four were nonvolatile, and
+none advertised authenticated-write attributes. No fwupd catalogue was
+available. The only GUID extension shape was Tiano, 21 bytes, unscoped,
+count two per observed formset inventory; its subtype was not yet recorded.
+The two MSI power limits had matching encoded zero under hypothetical
+administrator access; whether zero means Auto or how firmware applies the
+setting remains unresolved. 15 persistent and 24 runtime observations
+matched their old baselines; all seven configured Linux health checks
+passed. No physical write or reboot trial was performed.
+
+.21 reports exact known Tiano subtypes rather than inferring meaning from
+shape, and checks the installed backend's executable digest and advertised
+get/set interfaces by help only. .22 adds a separate guarded Linux fixture
+transaction with synthetic backup, stale-expectation rejection, full-store
+readback, independent boot identities and host-side persistence and
+restoration verification. .23 adds a read-only ordinary test-candidate
+report and trial preview with the existing health/scope/field evidence.
+Unknown layouts, suppressed questions, immutable flags and actual Linux
+firmware permission remain distinct evidence. No physical write primitive
+is enabled. The guarded fixture is not installed.
+
+Next: pass review and the actual virtual lab; capture the physical
+write-readiness and subtype report from Nimbus, review a specific
+low-risk candidate, agree a supported external edit route and independently
+test physical recovery before authorizing its change. Keep issue #7 open
+until actual Linux write, readback, persistence and restoration are
+demonstrated on the hardware. No automatic restore, boot or baseline
+promotion.

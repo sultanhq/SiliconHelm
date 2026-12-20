@@ -174,11 +174,15 @@ def inventory(rows, repeated, filters, path, *, simulated=None, target_id=None):
         entry['guid_opcode_inventory'] = n.get('guid_opcode_inventory')
         entry['guid_opcode_kinds'] = sorted({
             {native.BIT_VARSTORE_GUID: 'EDK II bit-varstore marker',
-             native.TIANO_IFR_GUID: 'EDK II Tiano extended opcode (subtype not decoded)',
+             native.TIANO_IFR_GUID: 'EDK II Tiano ' + shape.get('semantic', 'extended opcode (subtype not decoded)'),
              native.FRAMEWORK_IFR_GUID: 'EDK II Framework extended opcode (subtype not decoded)'}.get(
                 shape['guid'], 'unidentified GUID opcode')
             for shape in (n.get('guid_opcode_inventory') or {}).get('shapes', [])})
         entry['header_hint'] = n.get('scalar_header_hint')
+        entry['guid_layout_assessment'] = ('recognized Tiano label shapes only; no layout verification'
+            if (n.get('guid_opcode_inventory') or {}).get('all_known_tiano_labels') is True
+            else 'unresolved extensions' if n.get('vendor_extension_present')
+            else 'no GUID extensions observed')
         entry['field'] = field
         entry['comparison'] = reason
         if field is None:
