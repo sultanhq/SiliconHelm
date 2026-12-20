@@ -68,9 +68,13 @@ def layout(n, *, include_digest=True):
     if (type(flags) is not int or flags & 0xfc not in (0, 0x10, 0x20)
             or width != 1 << (flags & 3) or hint.get('opcode_length') != 14 + 3*width):
         return None, 'unsupported scalar header'
+    # The database-relative extraction position may move across boots when
+    # unrelated packages are reordered. Keep every other native metadata
+    # field, including the actual VarStoreInfo location, in the digest.
+    semantic = {k: v for k, v in n.items() if k != 'binary_offset'} if include_digest else None
     return {'store': key[0], 'guid': key[1], 'store_size': size, 'store_type': store['type'],
             'offset_if_standard': pos, 'width_if_standard': width,
-            'field_schema_digest': snapshots.digest(n) if include_digest else None,
+            'field_schema_digest': snapshots.digest(semantic) if include_digest else None,
             'vendor_extension_present': bool(n.get('vendor_extension_present')),
             'layout_verified': False}, 'standard scalar hypothesis'
 

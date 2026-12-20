@@ -16,6 +16,7 @@ from test_v041 import opcode
 from test_v044 import GUID
 from test_v0414 import fixture as dependency_fixture
 from test_v0417 import sample
+from test_v048 import fixture as snapshot_fixture
 
 STORE = 'ec87d643-eba4-4bb5-a1e5-3f3e36b20da9'
 ID = GUID + ':4008'
@@ -254,6 +255,73 @@ class FieldTrialTests(unittest.TestCase):
             self.assertTrue(result['field_change_and_restoration_observed_across_boots'])
             self.assertFalse(result['linux_write_verified'])
             self.assertEqual(trial.read(path,'field')['state'],trial.PHASES[-1])
+
+    def test_package_reordering_does_not_quarantine_cross_boot_field(self):
+        # Arrange - two real synthetic HII package lists; the target question
+        # remains byte-for-byte identical while the preceding package moves.
+        def package(group, qid):
+            g = uuid.UUID(group).bytes_le
+            body = opcode(0x0e, g+bytes(5), True)
+            body += opcode(0x24, uuid.UUID(STORE).bytes_le+struct.pack('<HH',1,12)+b'Setup\0')
+            body += opcode(1, struct.pack('<HH',1,1), True)
+            body += opcode(5, struct.pack('<HHHHHB',2,3,qid,1,2,0)+bytes([0x10,0,1,1]), True)
+            body += opcode(9, struct.pack('<HBBB',4,0,0,0))
+            body += opcode(9, struct.pack('<HBBB',5,0,0,1))
+            body += opcode(0x29)*3
+            forms = (4+len(body)).to_bytes(3,'little')+b'\x02'+body+b'\x04\x00\x00\xdf'
+            return g+struct.pack('<I',20+len(forms))+forms
+
+        target = package(GUID, 1)
+        unrelated = package('12345678-1234-1234-1234-123456789abc', 7)
+        initial = native.parse(target+unrelated)[0]
+        reordered = native.parse(unrelated+target)[1]
+        self.assertNotEqual(initial['binary_offset'], reordered['binary_offset'])
+        self.assertEqual({k:v for k,v in initial.items() if k != 'binary_offset'},
+                         {k:v for k,v in reordered.items() if k != 'binary_offset'})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            efivars = root/'efivars'
+            efivars.mkdir()
+
+            def observation(record, value, encoded, boot, proposed=None):
+                row = snapshot_fixture(1, value)
+                row['question']['flags'] = []
+                row['direct_native'] = copy.deepcopy(record)
+                row['dependency_option_map'] = {'Auto': 0, '2400': 1}
+                variable(efivars, value=encoded)
+                obs = sample(value, boot)
+                obs['firmware']['field_witness'] = fields.witness(
+                    [row], [copy.deepcopy(row)], ['Power Limit'], efivars,
+                    GUID+':1', value, proposed)
+                return obs
+
+            prepared = observation(initial, 'Auto', 0, 'boot-a', '2400')
+            with patch.object(trial, 'observation', return_value=prepared):
+                trial.begin(root, 'field', ['Power Limit'], GUID, 1, 'Auto', '2400', True, True, True)
+            # Act - change, reboot with reordered database, restore and reboot
+            self.advance(root, observation(initial, '2400', 1, 'boot-a'))
+            persisted = self.advance(root, observation(reordered, '2400', 1, 'boot-b'))
+            # Assert - distinct boot with unrelated HII movement is accepted
+            self.assertEqual(persisted['state'], trial.PHASES[2])
+            self.advance(root, observation(reordered, 'Auto', 0, 'boot-b'))
+            result = self.advance(root, observation(initial, 'Auto', 0, 'boot-c'))
+            self.assertEqual(result['state'], trial.PHASES[-1])
+            self.assertTrue(result['field_change_and_restoration_observed_across_boots'])
+            self.assertFalse(result['linux_write_verified'])
+
+    def test_digest_retains_semantic_field_changes(self):
+        # Arrange
+        n = raw_fixture()[0]['direct_native']
+        original, _ = fields.layout(n)
+        # Act / Assert - question metadata, option encodings, store location
+        # and GUID opcode evidence must still invalidate the field digest.
+        for change in ({'flags': 16}, {'option_values': [[0, 1]]},
+                       {'varstore_info_raw': 4}, {'prompt_id': 999},
+                       {'guid_opcode_inventory': {'shapes': [], 'truncated': False}}):
+            with self.subTest(change=change):
+                altered, _ = fields.layout({**n, **change})
+                self.assertNotEqual(altered['field_schema_digest'], original['field_schema_digest'])
 
     def test_changed_backend_label_but_unchanged_bytes_quarantines(self):
         # Arrange
