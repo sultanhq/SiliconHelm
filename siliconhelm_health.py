@@ -38,11 +38,12 @@ def policy(root):
 
 
 def configure(root, args):
-    value = validate({'schema': 1, 'services': sorted(args.service),
-                      **{name: getattr(args, name) for name in BOUNDS}})
-    snapshots.save_private(root/FILE, value, replace=args.replace)
-    return {'state': 'health policy saved; not yet checked', 'policy': value,
-            'policy_passed': False, 'health_verified': False, 'write_allowed': False}
+    with snapshots.recovery_lock(root):
+        value = validate({'schema': 1, 'services': sorted(args.service),
+                          **{name: getattr(args, name) for name in BOUNDS}})
+        snapshots.save_private(root/FILE, value, replace=args.replace)
+        return {'state': 'health policy saved; not yet checked', 'policy': value,
+                'policy_passed': False, 'health_verified': False, 'write_allowed': False}
 
 
 def manager_state():

@@ -4,9 +4,6 @@
 No firmware write, reboot, recovery automation, baseline promotion or authorization.
 A physical change is not part of this CLI; disposable firmware labs exercise writes.
 """
-from contextlib import contextmanager
-import fcntl
-import os
 
 import siliconhelm
 import siliconhelm_config as config
@@ -28,15 +25,8 @@ def boot_id():
     return current()
 
 
-@contextmanager
-def lock(root):
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-    finally:
-        os.close(fd)
-
+# Shared with configuration mutations and the boot-check directory flock.
+lock = snapshots.recovery_lock
 
 def path_for(root, name):
     return root/('.trial-' + snapshots.label(name) + '.json')
@@ -243,6 +233,10 @@ def begin(root, name, filters, guid, question_id, expected, proposed, recovery, 
     if key is None or expected == proposed:
         raise ValueError('Require exact question identity and a different proposed value')
     ident = ':'.join(map(str, key))
+    import siliconhelm_numlock
+    physical = siliconhelm_numlock.advisory(root)
+    if physical['state'] not in ('not prepared', 'complete', 'calibration restored'):
+        raise ValueError('Review physical NumLock trial before starting another external trial')
     records = list_records(root)
     if len(records) >= 128:
         raise ValueError('Trial history limit reached; archive records off-host')
