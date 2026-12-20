@@ -123,3 +123,19 @@ are checked against operator-selected scope and thresholds. No implicit
 policy or automatic restore; general health_verified stays false.
 Application-level probes, sustained stability, transaction quarantine and
 selective restore planning remain outstanding under issue #7.
+
+## v0.4.12 progress
+
+Nimbus v0.4.11 physical validation passed: all seven configured health
+checks passed, and the manual boot-check service invocation included the
+health result alongside 15 unchanged persistent and 24 unchanged runtime
+observations. There were no observed changes; 30 persistent and one runtime
+observation remain unknown. Automatic execution on an actual reboot remains
+untested.
+
+v0.4.12 adds scoped read-only coverage diagnosis and conservative additional
+standard numeric observation formats. Newly supported numeric encodings are
+not configuration candidates; previous baselines remain untouched. The actual
+Nimbus coverage improvement requires physical evidence. Issue #7 remains
+open: no new persistent write path, transaction quarantine, or selective
+restore is enabled.

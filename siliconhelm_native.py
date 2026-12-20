@@ -75,8 +75,28 @@ def unsigned_bounds(b):
     return {'min':lo,'max':hi,'step':step}
 
 
+def numeric_encoding(b):
+    """Standard numeric display encoding, separate from unsigned preview bounds.
+
+    UEFI 2.10A, EFI_IFR_NUMERIC: signed decimal bounds use signed min/max;
+    step is unsigned. Reject reserved/vendor flag bits and truncated values.
+    """
+    if len(b) < 14 or b[13] & 0xfc not in (0x00, 0x20):
+        return None
+    width = 1 << (b[13] & 3)
+    if len(b) < 14 + 3 * width:
+        return None
+    signed = (b[13] & 0xfc) == 0
+    lo, hi, step = [int.from_bytes(b[14+i*width:14+(i+1)*width], 'little',
+                                  signed=signed and i < 2) for i in range(3)]
+    if lo > hi:
+        return None
+    return {'display': 'signed decimal' if signed else 'unsigned hexadecimal',
+            'width': width, 'min': lo, 'max': hi, 'step': step}
+
+
 def forms(data,package,base):
-    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None
+    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False
     while pos<len(data):
         if len(data)-pos<2: raise siliconhelm.SiliconHelmError('Truncated IFR opcode')
         op=data[pos]; length=data[pos+1]&127; scoped=bool(data[pos+1]&128)
@@ -88,12 +108,19 @@ def forms(data,package,base):
             if closed in TYPES: active=None
             if closed==1: form=None
             if closed==0x0e:
-                for r in local: r['store']=stores.get(r['varstore_id'])
+                for r in local:
+                    r['store']=stores.get(r['varstore_id'])
+                    # Vendor GUID opcodes may alter standard storage/encoding
+                    # semantics, even outside the immediate question scope.
+                    if vendor_extension:
+                        r.pop('numeric_encoding', None)
                 out.extend(local); local=[]; stores={}; group=None
         else:
             if op==0x0e:
                 if length<23 or group is not None or not scoped: raise siliconhelm.SiliconHelmError('Invalid formset')
-                group=guid(b[2:18]); stores={}; local=[]
+                group=guid(b[2:18]); stores={}; local=[]; vendor_extension=False
+            elif op==0x5f and group:
+                vendor_extension=True
             elif op==1 and group:
                 if length<6 or not scoped: raise siliconhelm.SiliconHelmError('Invalid form')
                 form=u16(b,2)
@@ -108,7 +135,11 @@ def forms(data,package,base):
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
                 active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
-                if op==7: active['numeric_bounds']=unsigned_bounds(b)
+                if op==7:
+                    active['numeric_bounds']=unsigned_bounds(b)
+                    encoding=numeric_encoding(b)
+                    if encoding is not None:
+                        active['numeric_encoding']=encoding
                 local.append(active)
                 if not scoped: active=None
             elif op==0x09 and active is not None and length>=6:

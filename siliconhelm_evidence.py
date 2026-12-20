@@ -83,6 +83,7 @@ def annotate(rows, filtered, records, enhanced=False):
         native[native_identity(r)].append(r)
     for row in rows:
         row['evidence_state']='unknown'
+        row['evidence_reason']='extended backend unavailable' if not enhanced else 'missing or ambiguous question identity'
         row['extended_backend']=enhanced
         row.pop('filtered_options',None)
         row.pop('inspection_options',None)
@@ -96,27 +97,42 @@ def annotate(rows, filtered, records, enhanced=False):
         if not enhanced:
             continue
         state=reported_state(q)
+        flags=q.get('flags', [])
         if state in BLOCKED:
             # A conflicting or duplicate default observation invalidates the
             # state assessment. Suppression is not inferred from absence.
             if default_counts[key]==0 or (default_counts[key]==1 and
                 all(q.get(k)==defaults[key].get(k) for k in ('name','help','answer','flags'))):
                 row['evidence_state']=state
+                row['evidence_reason']='firmware reports '+state
+            else:
+                row['evidence_reason']='conflicting restricted observations'
             continue
         if default_counts[key]!=1:
+            row['evidence_reason']='missing or ambiguous normal-mode observation'
             continue
         other=defaults[key]
         if any(q.get(k)!=other.get(k) for k in ('name','help','answer','flags')):
+            row['evidence_reason']='normal and inclusive observations disagree'
             continue
         opts=other['options']
         if len(set(opts))!=len(opts) or any('<' in o or '>' in o for o in opts):
+            row['evidence_reason']='ambiguous or annotated normal-mode options'
             continue
         if not set(opts)<=set(q['options']):
+            row['evidence_reason']='normal-mode options absent from inclusive observation'
             continue
         row['inspection_options']=list(opts)
+        if not isinstance(flags,list) or any(not isinstance(f,str) for f in flags):
+            row['evidence_reason']='invalid firmware flags'
+        elif 'CALLBACK' in flags:
+            row['evidence_reason']='firmware callback unresolved'
+        else:
+            row['evidence_reason']='stored answer or applicability unresolved'
         if state=='selectable candidate' and reported_state(other)==state:
             row['evidence_state']=state
             row['filtered_options']=list(opts)
+            row['evidence_reason']='normal and inclusive observations agree'
     return rows
 
 
