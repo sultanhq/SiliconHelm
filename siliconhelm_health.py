@@ -99,15 +99,35 @@ def memory_available():
 
 
 def cpu_temp():
-    # Intel coretemp package temperature. Other sensor types are not substituted.
-    rows = [s for s in siliconhelm.sensors()
-            if s['chip'] == 'coretemp' and s['unit'] == 'C'
-            and re.fullmatch(r'Package id [0-9]+', s['label'])]
-    values = [s['value'] for s in rows]
-    if not values or any(type(v) not in (float, int) or not math.isfinite(v)
-                         or not -40 <= v <= 150 for v in values):
-        return None
-    return max(values)
+    # Enumerate label and input names before reading. The generic sensors()
+    # helper omits failed readings, which would hide lost package coverage.
+    values = {}
+    for hwmon in sorted((siliconhelm.SYS/'class/hwmon').glob('hwmon*')):
+        if siliconhelm.read(hwmon/'name') != 'coretemp':
+            continue
+        channels = {m[1] for p in hwmon.iterdir()
+                    if (m := re.fullmatch(r'(temp[0-9]+)_(?:label|input)', p.name))}
+        package_seen = False
+        for channel in sorted(channels):
+            label = siliconhelm.read(hwmon/(channel+'_label'))
+            if label is None:
+                return None  # Cannot establish whether this is a package channel.
+            match = re.fullmatch(r'Package id ([0-9]+)', label)
+            if not match:
+                continue
+            package_seen = True
+            package = int(match[1])
+            raw = siliconhelm.read(hwmon/(channel+'_input'))
+            if (package in values or raw is None
+                    or not re.fullmatch(r'-?[0-9]{1,8}', raw)):
+                return None
+            value = int(raw)/1000
+            if not -40 <= value <= 150:
+                return None
+            values[package] = value
+        if not package_seen:
+            return None
+    return max(values.values()) if values else None
 
 
 def threshold(read, limit, maximum=False):

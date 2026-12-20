@@ -99,17 +99,44 @@ class HealthTests(unittest.TestCase):
             self.assertEqual(health.manager_state(), ('degraded', 'fail'))
 
     def test_temperature_requires_intel_package_not_generic_sensor(self):
+        # Arrange - two real-shaped synthetic hwmon devices and a generic sensor.
+        with tempfile.TemporaryDirectory() as tmp:
+            sys = Path(tmp)
+            def device(index, name, label, reading):
+                hw = sys/'class/hwmon'/f'hwmon{index}'
+                hw.mkdir(parents=True)
+                (hw/'name').write_text(name)
+                (hw/'temp1_label').write_text(label)
+                (hw/'temp1_input').write_text(reading)
+                return hw
+            device(0, 'coretemp', 'Package id 0', '51000')
+            other = device(1, 'coretemp', 'Package id 1', '60000')
+            device(2, 'acpitz', 'temp1', '97000')
+            with patch.object(health.siliconhelm, 'SYS', sys):
+                # Act / Assert - every discovered package must be readable.
+                self.assertEqual(health.cpu_temp(), 60)
+                (other/'temp1_input').write_text('malformed')
+                self.assertIsNone(health.cpu_temp())
+                (other/'temp1_input').unlink()
+                self.assertIsNone(health.cpu_temp())
+                (other/'temp1_input').write_text('60000')
+                (other/'temp1_label').unlink()
+                self.assertIsNone(health.cpu_temp())
+                (other/'temp1_label').write_text('Package id 0')
+                self.assertIsNone(health.cpu_temp())
+                (other/'name').write_text('acpitz')
+                self.assertEqual(health.cpu_temp(), 51)
+
+    def test_empty_coretemp_device_cannot_establish_coverage(self):
         # Arrange
-        rows = [{'chip':'coretemp', 'unit':'C', 'label':'Package id 0', 'value':51},
-                {'chip':'coretemp', 'unit':'C', 'label':'Package id 1', 'value':60},
-                {'chip':'acpitz', 'unit':'C', 'label':'temp1', 'value':97}]
-        with patch.object(health.siliconhelm, 'sensors', return_value=rows) as sensors:
-            # Act / Assert
-            self.assertEqual(health.cpu_temp(), 60)
-            sensors.return_value = rows[2:]
-            self.assertIsNone(health.cpu_temp())
-            sensors.return_value = [{**rows[0], 'value': float('nan')}]
-            self.assertIsNone(health.cpu_temp())
+        with tempfile.TemporaryDirectory() as tmp:
+            sys = Path(tmp)
+            hw = sys/'class/hwmon/hwmon0'
+            hw.mkdir(parents=True)
+            (hw/'name').write_text('coretemp')
+            with patch.object(health.siliconhelm, 'SYS', sys):
+                # Act / Assert
+                self.assertIsNone(health.cpu_temp())
 
     def test_replaced_policy_never_passes_stale_observations(self):
         # Arrange
