@@ -261,7 +261,7 @@ def collect(filters, *, coverage=False):
     return observe(rows, filters, after, notes, coverage=coverage)
 
 
-def hidden_inventory(rows, filters, repeated=None):
+def hidden_inventory(rows, filters, repeated=None, *, selected_keys=None, exclude_sensitive=None):
     """Inspect visibility and dependency evidence independently of drift eligibility.
 
     Optional values are repeatable *backend reports*, not independently verified
@@ -327,9 +327,10 @@ def hidden_inventory(rows, filters, repeated=None):
     omitted = 0
     for row in rows:
         q = row['question']
-        if not any(f in q['name'].casefold() for f in filters):
+        if not (any(f in q['name'].casefold() for f in filters)
+                or (selected_keys is not None and evidence.identity(q) in selected_keys)):
             continue
-        if sensitive.search(q['name']):
+        if sensitive.search(q['name']) or (exclude_sensitive is not None and exclude_sensitive(row)):
             omitted += 1
             continue
         key = evidence.identity(q)
@@ -343,7 +344,8 @@ def hidden_inventory(rows, filters, repeated=None):
             resolved = bool(target and unique(target) and tn.get('package') == n.get('package'))
             # Do not leak sensitive dependency names or their reported answers.
             name = target['question']['name'] if resolved else None
-            dependencies.append({'question_id': qid, 'name': name if name and not sensitive.search(name) else None,
+            redact = bool(resolved and exclude_sensitive is not None and exclude_sensitive(target))
+            dependencies.append({'question_id': qid, 'name': name if name and not sensitive.search(name) and not redact else None,
                                  'identity': 'unique same-package candidate' if resolved else 'unresolved'})
         value, value_state = display_value(row) if repeated is not None else (None, 'not requested')
         # Advertised enum choices are metadata, not valid/active options.
@@ -538,6 +540,9 @@ def command(args):
         return collect(args.name, coverage=True)
     if action == 'hidden':
         return collect_hidden(args.name, args.values)
+    if action == 'dependencies':
+        import siliconhelm_dependencies
+        return siliconhelm_dependencies.collect(args.name, args.values, args.simulate_access_level)
     root = directory()
     if action in ('boot-check', 'boot-status'):
         import siliconhelm_bootcheck

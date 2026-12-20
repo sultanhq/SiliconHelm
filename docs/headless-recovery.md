@@ -154,3 +154,21 @@ comparability and configuration eligibility. Unsupported expressions and
 callbacks remain unverified. It does not execute conditions or infer
 hardware applicability. No new writes or restoration paths; issue #7
 remains open.
+
+## v0.4.14 progress
+
+Nimbus v0.4.13 physical inventory succeeded: all 45 scoped questions had
+decoded enclosing-condition metadata, 31 repeatable backend reports (16
+suppressed and 15 selectable), 10 suppressed answers withheld for
+callback/unsupported flags and four unresolved visibility observations.
+The established 15 comparable baseline entries remain unchanged in scope.
+
+The earlier Nimbus runtime diagnostic identified AMI SystemAccess as the
+unavailable context behind question 4136; v0.4.13 decoded the corresponding
+GrayOutIf dependency for the MSI power limits and one DRAM frequency variant.
+This is backend-reported context evidence, not verified administrator access.
+
+v0.4.14 adds bounded dependency expansion, native/text option corroboration,
+conservative expression evaluation, and explicitly hypothetical access
+simulations. All remain separate from drift, preflight and writes. Issue #7
+remains open. Actual Nimbus validation of the new dependency report is pending.

@@ -476,3 +476,48 @@ question names and answers are omitted, and dependent values are not exported.
 These are separately labeled inspection observations, not independent
 verification of stored bytes. No raw EFI variable decoding, vendor callbacks,
 setting changes, baseline changes, reboot or restoration are introduced.
+
+## v0.4.14 — dependency investigation and access-level simulation
+
+Inspect the named settings and recursively discover their uniquely correlated
+same-package dependency questions, including unnamed questions:
+
+```sh
+sudo siliconhelm bios snapshot dependencies --name 'Power Limit' --name 'DRAM Frequency' --values
+```
+
+The dependency report includes native storage metadata, bounded dependency
+expansion (up to 256 additional IDs, with explicit truncation), and symbolic
+condition results. It uses repeatable backend-reported unsigned numeric values
+and, for OneOf questions, exact matching labels linked to numeric option
+encodings by matching native and text IFR signatures. It never assumes enum
+values from option ordering in JSON. Ambiguous identities, missing values,
+unsupported types, callbacks, changed observations, partial expressions and
+conflicting option mappings remain unknown. Boolean and unsigned integer
+expressions are evaluated conservatively; no short-circuit inference from
+missing inputs. This is inspection only, not proof of actual setup-browser
+visibility or hardware applicability.
+
+On Nimbus (MSI H410M-A PRO, BIOS 1.91), prior runtime diagnostics reported
+that question 4136 (0x1028) refers to AMI's SystemAccess browser context.
+The backend explicitly reported that the SystemAccess EFI variable was
+unavailable and described the mapping administrator=0, user=1. v0.4.13
+independently decoded GrayOutIf(4136 == 1) on the MSI long/short duration
+power controls and a DRAM frequency variant. v0.4.14 recognizes this exact
+diagnostic when present and reports whether the dependency's native store
+name/GUID also matches. It does not infer meaning from ID 4136 alone or
+assume the current access level from Linux root privileges.
+
+Explicit hypothetical browser-access simulations use the existing trusted
+backend's access-level option (if supported):
+
+```sh
+sudo siliconhelm bios snapshot dependencies --name 'Power Limit' --name 'DRAM Frequency' --values --simulate-access-level administrator
+sudo siliconhelm bios snapshot dependencies --name 'Power Limit' --name 'DRAM Frequency' --values --simulate-access-level user
+```
+
+Simulations are marked in the report and never establish authentication,
+live access level, actual storage values, configuration eligibility or
+baseline evidence. No firmware variable writes, reboots, authentication
+changes, firmware callback execution or recovery actions are introduced.
+Detailed reports can contain private configuration information.
