@@ -56,6 +56,7 @@ jobs:
           test "$(sudo /usr/local/bin/siliconhelm --version)" = "$(python3 siliconhelm.py --version)"
           test "$(stat -c '%u:%g:%a' /usr/local/bin/siliconhelm)" = 0:0:755
           test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_livebaseline.py)" = 0:0:644
+          test "$(stat -c '%u:%g:%a' /usr/local/lib/siliconhelm/siliconhelm_health.py)" = 0:0:644
           test -f /etc/systemd/system/siliconhelm-boot-check.service
           test -f /etc/systemd/system/siliconhelm-boot-check.timer
           sudo sh install.sh

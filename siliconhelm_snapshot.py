@@ -331,6 +331,13 @@ def command(args):
         if action == 'runtime-drift':
             return {**live.check(root), 'write_allowed': False, 'restore_supported': False}
         return {**live.collect(), 'write_allowed': False, 'restore_supported': False}
+    if action in ('health-configure', 'health-check', 'health-policy'):
+        import siliconhelm_health as health
+        if action == 'health-configure':
+            return health.configure(root, args)
+        if action == 'health-check':
+            return health.check(root)
+        return {'policy': health.policy(root), 'write_allowed': False, 'health_verified': False}
     if action == 'capture':
         name = label(args.label)
         current = collect(args.name)
