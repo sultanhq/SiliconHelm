@@ -4,9 +4,6 @@
 No firmware write, reboot, recovery automation, baseline promotion or authorization.
 A physical change is not part of this CLI; disposable firmware labs exercise writes.
 """
-from contextlib import contextmanager
-import fcntl
-import os
 
 import siliconhelm
 import siliconhelm_config as config
@@ -28,15 +25,8 @@ def boot_id():
     return current()
 
 
-@contextmanager
-def lock(root):
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-    finally:
-        os.close(fd)
-
+# Shared with configuration mutations and the boot-check directory flock.
+lock = snapshots.recovery_lock
 
 def path_for(root, name):
     return root/('.trial-' + snapshots.label(name) + '.json')

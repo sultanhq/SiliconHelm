@@ -11,6 +11,11 @@ import uuid
 
 import siliconhelm_numlock as nl
 import siliconhelm_native as native
+import siliconhelm_snapshot as snapshots
+import siliconhelm_health as health
+import siliconhelm_livebaseline as live
+import siliconhelm_bootcheck as bootcheck
+from test_v0411 import ARGS as HEALTH_ARGS
 from test_v041 import opcode
 from test_v048 import fixture
 
@@ -118,6 +123,7 @@ class TrialTests(unittest.TestCase):
             self.current = sample(value, self.current[0]['boot'])
         for obj, name, side_effect in (
             (nl,'observation',lambda root:self.current),
+            (nl,'evidence_identities',lambda root:{k:self.current[0][k] for k in nl.EVIDENCE_KEYS}),
             (nl,'read_store',lambda:(self.current[1],{})),
             (nl,'reviewed_backend',lambda:Path('/reviewed/backend')),
             (nl,'invoke_backend',do_write),
@@ -179,6 +185,18 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(nl.calibrate(self.root,nl.read(self.root),True)['state'],'quarantined')
         self.assertEqual(self.calls,[])
 
+    def test_changed_configuration_identity_before_backend_refuses_write(self):
+        # Arrange
+        self.calibrate()
+        expected = {key:self.current[0][key] for key in nl.EVIDENCE_KEYS}
+        # Act
+        with patch.object(nl, 'evidence_identities', return_value={**expected, 'health_policy':'b'*64}):
+            result = self.write('Off','On')
+        # Assert
+        self.assertEqual(result['state'],'quarantined')
+        self.assertEqual(self.calls,[])
+        self.assertFalse(result['immediate_readback_observed'])
+
     def test_interrupted_attempt_never_replayed(self):
         # Arrange
         self.calibrate()
@@ -227,6 +245,81 @@ class TrialTests(unittest.TestCase):
         # Assert
         self.assertEqual(result['state'],'quarantined')
         self.assertFalse(result['linux_write_and_persistence_observed'])
+
+
+class BaselineGateTests(unittest.TestCase):
+    def test_numlock_baseline_scope_rejected_before_prepare_or_hardware_access(self):
+        # Arrange
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pointer = {'label':'known'}
+            for known in ({'filters':['numlock'],'entries':[]},
+                          {'filters':['bootup'],'entries':[]},
+                          {'filters':['power limit'],'entries':[{'id':nl.SELECTOR,'name':'renamed'}]},
+                          {'filters':['power limit'],'entries':[{'id':f'{nl.FORMSET}:3324','name':'restricted'}]}):
+                with self.subTest(known=known), patch.object(bootcheck,'baseline',return_value=(pointer,known)), \
+                        patch.object(snapshots,'hardware') as hardware:
+                    # Act
+                    with self.assertRaisesRegex(ValueError,'BIOS baseline includes NumLock'):
+                        nl.prepare(root,True,True)
+                    # Assert
+                    hardware.assert_not_called()
+                    self.assertFalse((root/nl.FILE).exists())
+
+    def test_unrelated_baseline_scope_keeps_all_original_entries(self):
+        # Arrange
+        pointer = {'label':'known'}
+        known = {'filters':['power limit','dram frequency'],'entries':[{'id':'other','name':'PL1'}]}
+        # Act
+        with patch.object(bootcheck,'baseline',return_value=(pointer,known)):
+            result = nl.bios_baseline(Path('/unused'))
+        # Assert
+        self.assertEqual(result,(pointer,known))
+
+    def test_all_configuration_identities_are_checked_and_missing_refused(self):
+        # Arrange
+        root = Path('/unused')
+        pointer, cfg, runtime = {'label':'known'},{'max':85},{'observation_hash':'a'}
+        observed = {'bios_baseline':snapshots.digest(pointer),'health_policy':snapshots.digest(cfg),
+                    'runtime_baseline':snapshots.digest(runtime)}
+        with patch.object(nl,'bios_baseline', return_value=(pointer,{})) as bios, \
+                patch.object(health,'policy',return_value=cfg) as policy, \
+                patch.object(live,'baseline',return_value=runtime) as runtime_baseline:
+            # Act / Assert
+            nl.revalidate_evidence(root,observed)
+            for mock, original, changed in ((bios,(pointer,{}),({'label':'other'},{})),
+                                             (policy,cfg,{'max':90}),
+                                             (runtime_baseline,runtime,{'observation_hash':'b'})):
+                mock.return_value = changed
+                with self.assertRaisesRegex(ValueError,'identity changed'):
+                    nl.revalidate_evidence(root,observed)
+                mock.return_value = original
+            policy.return_value = None
+            with self.assertRaisesRegex(ValueError,'Configured health and runtime baseline required'):
+                nl.revalidate_evidence(root,observed)
+
+    def test_configuration_mutations_share_physical_trial_lock(self):
+        # Arrange
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(label='known',confirm_healthy=True)
+            health_args = SimpleNamespace(**HEALTH_ARGS)
+            with nl.trial.lock(root), patch.object(live,'collect') as collect, \
+                    patch.object(snapshots,'load') as load:
+                # Act / Assert - each independent open of the same directory
+                # contends with the physical lock, before collecting or saving.
+                with self.assertRaises(BlockingIOError):
+                    health.configure(root,health_args)
+                with self.assertRaises(BlockingIOError):
+                    live.designate(root,True,replace=True)
+                with self.assertRaises(BlockingIOError):
+                    snapshots.designate_baseline(root,args)
+                collect.assert_not_called()
+                load.assert_not_called()
+                self.assertEqual(list(root.iterdir()),[])
+            # Act / Assert - lock is released when the physical operation exits.
+            health.configure(root,health_args)
+            self.assertIsNotNone(health.policy(root))
 
 
 class BackendTests(unittest.TestCase):

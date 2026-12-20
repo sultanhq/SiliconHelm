@@ -156,15 +156,16 @@ def baseline(root):
 
 
 def designate(root, confirm, replace=False):
-    if not confirm:
-        raise ValueError('Runtime baseline requires --confirm-healthy')
-    first, second = validate(collect()), validate(collect())
-    if first != second or not any(v is not None for v in first['fields'].values()):
-        raise ValueError('Runtime observations are unstable or unavailable; refuse baseline')
-    snapshots.save_private(root/FILE, {'operator_confirmed': True, 'confirmed_utc': snapshots.now(),
-                           'observation': first, 'observation_hash': snapshots.digest(first)}, replace=replace)
-    return {'status': 'runtime baseline saved', 'comparables': sum(v is not None for v in first['fields'].values()),
-            'unknown': sum(v is None for v in first['fields'].values()), 'health_verified': False, 'write_allowed': False}
+    with snapshots.recovery_lock(root):
+        if not confirm:
+            raise ValueError('Runtime baseline requires --confirm-healthy')
+        first, second = validate(collect()), validate(collect())
+        if first != second or not any(v is not None for v in first['fields'].values()):
+            raise ValueError('Runtime observations are unstable or unavailable; refuse baseline')
+        snapshots.save_private(root/FILE, {'operator_confirmed': True, 'confirmed_utc': snapshots.now(),
+                               'observation': first, 'observation_hash': snapshots.digest(first)}, replace=replace)
+        return {'status': 'runtime baseline saved', 'comparables': sum(v is not None for v in first['fields'].values()),
+                'unknown': sum(v is None for v in first['fields'].values()), 'health_verified': False, 'write_allowed': False}
 
 
 def check(root):

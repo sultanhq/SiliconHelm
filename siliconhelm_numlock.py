@@ -26,6 +26,8 @@ FORMSET = '7B59104A-C00D-4158-87FF-F04D6396A915'
 TARGET = (FORMSET, 3201)
 ALIAS = (FORMSET, 3324)
 SELECTOR = f'{FORMSET}:3201'
+OPTION_NAME = 'Bootup NumLock State'
+EVIDENCE_KEYS = ('bios_baseline', 'runtime_baseline', 'health_policy')
 STORE = ('Setup', 'ec87d643-eba4-4bb5-a1e5-3f3e36b20da9')
 SIZE = 3245
 OPTIONS = {'On': 1, 'Off': 0}
@@ -116,7 +118,7 @@ def alias_evidence(rows, repeated, scan, rescanned):
                 and simple_shape(n, key == ALIAS), 'Unsupported NumLock IFR shape or expression')
         for r in (a,b):
             q = r['question']
-            require(q['name'] == 'Bootup NumLock State'
+            require(q['name'] == OPTION_NAME
                     and q.get('flags') == (['RESET_REQUIRED'] if n['flags'] == 16 else [])
                     and r.get('dependency_option_map') == OPTIONS
                     and n.get('option_values') in ([[0,0],[0,1]], [[0,1],[0,0]]),
@@ -185,7 +187,39 @@ def read_store():
     return data, meta
 
 
+def bios_baseline(root):
+    """Reject a scope that would make the intended Off state look like drift."""
+    from siliconhelm_bootcheck import baseline
+    pointer, known = baseline(root)
+    require(pointer is not None and known is not None, 'Operator-confirmed BIOS baseline required')
+    # Check the filters as well as entries, even unknown or omitted
+    # observations. Never silently exempt a changed target from the baseline.
+    ids = {SELECTOR.casefold(), f'{FORMSET}:3324'.casefold()}
+    name = OPTION_NAME.casefold()
+    require(not any(f.casefold() in name for f in known['filters'])
+            and not any((entry.get('id') or '').casefold() in ids
+                        or entry['name'].strip().casefold() == name for entry in known['entries']),
+            'BIOS baseline includes NumLock; use an independently confirmed scope excluding NumLock before preparing')
+    return pointer, known
+
+
+def evidence_identities(root):
+    """Read current validated pointers/configuration, not cached observations."""
+    pointer, _ = bios_baseline(root)
+    cfg = health.policy(root)
+    runtime = live.baseline(root)
+    require(cfg is not None and runtime is not None, 'Configured health and runtime baseline required')
+    return {'bios_baseline': snapshots.digest(pointer), 'runtime_baseline': snapshots.digest(runtime),
+            'health_policy': snapshots.digest(cfg)}
+
+
+def revalidate_evidence(root, observed):
+    require(evidence_identities(root) == {key: observed.get(key) for key in EVIDENCE_KEYS},
+            'Health policy or baseline identity changed; no write attempted')
+
+
 def observation(root):
+    pointer, known = bios_baseline(root)
     platform = snapshots.hardware()
     require(platform.get('complete') is True and platform.get('board') == BOARD,
             'Experimental trial is restricted to reviewed MSI board and firmware')
@@ -197,9 +231,6 @@ def observation(root):
     alias = alias_evidence(rows, repeated, scan, rescanned)
     data, meta = read_store()
     require(data[4] == OPTIONS[alias['value']], 'Ordinary backend and candidate byte disagree')
-    from siliconhelm_bootcheck import baseline
-    pointer, known = baseline(root)
-    require(pointer is not None and known is not None, 'Operator-confirmed BIOS baseline required')
     for source in (rows, repeated):
         comparison = snapshots.diff(known, snapshots.observe(source, known['filters'], platform))
         require(not comparison['changed'] and comparison['unchanged'] == sum(
@@ -216,11 +247,13 @@ def observation(root):
     reviewed_backend()
     # Full other-byte fingerprint only in private journal; raw Setup bytes
     # never leave process memory, never become a raw restore file.
-    return {**alias, 'hardware': snapshots.digest(platform), 'boot': boot,
+    observed = {**alias, 'hardware': snapshots.digest(platform), 'boot': boot,
             'health_policy': policy['policy_digest'], 'runtime_baseline': runtime.get('baseline_digest'),
             'bios_baseline': snapshots.digest(pointer),
             'other_bytes': hashlib.sha256(data[:4]+data[5:]).hexdigest(),
-            'attributes': meta['attribute_mask']}, data
+            'attributes': meta['attribute_mask']}
+    revalidate_evidence(root, observed)
+    return observed, data
 
 
 def read(root):
@@ -351,6 +384,7 @@ def apply(root, record, confirmed, requested_expected, requested_value):
     record = save(root, record, 'write interrupted')
     try:
         require(reviewed_backend() == path, 'Backend changed immediately prior to write')
+        revalidate_evidence(root, obs)
         require(read_store()[0] == before and trial.boot_id() == obs['boot'],
                 'Pre-write variable or boot changed')
         # Exactly one normal-mode HII question, fixed labels, no --include,

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Private semantic observations and advisory drift. No firmware write API."""
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import hmac
 import json
@@ -481,6 +483,22 @@ def directory():
     return ROOT
 
 
+@contextmanager
+def recovery_lock(root):
+    """Serialize recovery configuration, trial operations and boot checks.
+
+    Directory flock is shared with the existing trial/boot-check lock. No
+    new lockfile or lock path; the root-controlled directory is the authority.
+    Fail rather than wait if another operation owns the lock.
+    """
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
 def read_private(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as stream:
@@ -532,6 +550,22 @@ def baseline_pointer(root):
         raise ValueError('Malformed baseline pointer')
     label(pointer['label'])
     return pointer
+
+
+def designate_baseline(root, args):
+    with recovery_lock(root):
+        if not args.confirm_healthy:
+            raise ValueError('Baseline requires explicit --confirm-healthy; no automated health verification')
+        name = label(args.label)
+        snapshot = load(root, name)
+        if (not snapshot['hardware'].get('complete') or not any(r['comparable'] for r in snapshot['entries'])):
+            raise ValueError('Cannot designate baseline without hardware identity and comparable observations')
+        fresh = diff(snapshot, collect(snapshot['filters']))
+        if fresh['changed'] or fresh['unchanged'] != sum(r['comparable'] for r in snapshot['entries']):
+            raise ValueError('Baseline no longer matches fresh comparable observations; capture a new snapshot')
+        save_private(root/'baseline.json', {'label': name, 'snapshot_hash': digest(snapshot),
+                     'confirmed_utc': now(), 'operator_confirmed': True}, replace=True)
+        return {'baseline': name, 'health_verified': False, 'operator_confirmed': True, 'write_allowed': False}
 
 
 def command(args):
@@ -589,18 +623,7 @@ def command(args):
     if action == 'diff':
         return diff(load(root, args.before), load(root, args.after))
     if action == 'baseline':
-        if not args.confirm_healthy:
-            raise ValueError('Baseline requires explicit --confirm-healthy; no automated health verification')
-        name = label(args.label)
-        snapshot = load(root, name)
-        if (not snapshot['hardware'].get('complete') or not any(r['comparable'] for r in snapshot['entries'])):
-            raise ValueError('Cannot designate baseline without hardware identity and comparable observations')
-        fresh = diff(snapshot, collect(snapshot['filters']))
-        if fresh['changed'] or fresh['unchanged'] != sum(r['comparable'] for r in snapshot['entries']):
-            raise ValueError('Baseline no longer matches fresh comparable observations; capture a new snapshot')
-        save_private(root/'baseline.json', {'label': name, 'snapshot_hash': digest(snapshot),
-                     'confirmed_utc': now(), 'operator_confirmed': True}, replace=True)
-        return {'baseline': name, 'health_verified': False, 'operator_confirmed': True, 'write_allowed': False}
+        return designate_baseline(root, args)
     baseline = baseline_pointer(root)
     if action == 'status':
         return {'snapshots': sorted(p.stem for p in root.glob('*.json') if p.name != 'baseline.json' and not p.name.startswith('.')),

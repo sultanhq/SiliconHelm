@@ -291,7 +291,9 @@ Nimbus .23 evidence: both ordinary question 3201 and restricted alias
 the latter gates visibility through SystemAccess question 4136, whose
 actual variable was absent or ambiguous in Linux. This does not establish
 administrator access. The owner confirmed physical BIOS access and reset
-capability. The ordinary alias pair must still corroborate both option
+capability. The BIOS baseline must exclude NumLock, and baseline/policy
+changes share the physical trial lock; evidence digests are revalidated
+immediately before mutation. The ordinary alias pair must still corroborate both option
 encodings and complete simple native shapes before the trial can prepare.
 
 The experimental path is limited to the reviewed MSI model/BIOS, the

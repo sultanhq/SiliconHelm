@@ -824,6 +824,13 @@ maintenance window, confirmed physical BIOS recovery and known-good
 baselines**, run the following commands individually. Preparation is
 read-only. Back up important data and record boot/storage settings locally
 before proceeding; a CMOS reset is not guaranteed to recover every fault.
+The BIOS baseline's filters and entries must exclude both NumLock
+questions (the existing Power Limit / DRAM Frequency scope is suitable).
+Preparation rejects an incompatible baseline before asking for a BIOS
+change. The configuration operations for BIOS/runtime baseline and health
+policy share the trial directory lock; current validated evidence digests
+are checked again before invoking a write. Do not manually edit the
+private evidence files or replace baselines/policies during the trial.
 
 1. Record the original On value, hardware, baselines, schemas and the
    private masked full-store fingerprint (no raw store backup/export).
