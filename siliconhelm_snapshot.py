@@ -344,7 +344,8 @@ def hidden_inventory(rows, filters, repeated=None, *, selected_keys=None, exclud
             resolved = bool(target and unique(target) and tn.get('package') == n.get('package'))
             # Do not leak sensitive dependency names or their reported answers.
             name = target['question']['name'] if resolved else None
-            dependencies.append({'question_id': qid, 'name': name if name and not sensitive.search(name) else None,
+            redact = bool(resolved and exclude_sensitive is not None and exclude_sensitive(target))
+            dependencies.append({'question_id': qid, 'name': name if name and not sensitive.search(name) and not redact else None,
                                  'identity': 'unique same-package candidate' if resolved else 'unresolved'})
         value, value_state = display_value(row) if repeated is not None else (None, 'not requested')
         # Advertised enum choices are metadata, not valid/active options.

@@ -70,6 +70,19 @@ def collect_rows(*, dependency_metadata=False, access_level=None):
     except (siliconhelm.SiliconHelmError,OSError,ValueError) as exc:
         notes.append('Native extraction unavailable: '+str(exc))
     evidence.annotate(rows,parse_hii(filtered) if filtered is not None else [],records,enhanced=filtered is not None)
+    if dependency_metadata and forms_text is not None and records:
+        import siliconhelm_ifr as ifr
+        from siliconhelm_dependencies import attach_option_maps
+        try:
+            forms = ifr.parse_forms(forms_text)
+            native.attach_candidates(forms, records)
+            attach_option_maps(rows, forms)
+        except (siliconhelm.SiliconHelmError, ValueError):
+            # Incomplete text metadata is an inspection blocker, not grounds
+            # to infer option values from the backend's list order.
+            for row in rows:
+                row.pop('dependency_option_map', None)
+            notes.append('Text/native option corroboration unavailable')
     return rows,notes
 
 

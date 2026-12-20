@@ -112,6 +112,65 @@ class DependencyTests(unittest.TestCase):
         deps.attach_option_maps(raw, [form])
         self.assertNotIn('dependency_option_map', raw[1])
 
+    def test_live_collection_attaches_maps_on_both_discovery_passes(self):
+        # Arrange - mock only hardware/backend boundaries; actual text parser,
+        # native correlation, option mapping and dependency collection run.
+        raw = fixture()
+        raw[1]['question']['name'] = 'Fixture controller'
+        records = [copy.deepcopy(r['direct_native']) for r in raw]
+        for n in records:
+            n['option_values'] = [[0, 0], [0, 1]]
+        questions = [r['question'] for r in raw]
+        text = f"""Packagelist {records[0]['package']}OpCode: ROOT
+    OpCode: FormSet - Setup - GUID {records[0]['guid']} - ClassGUID fixture
+        OpCode: Form
+            OpCode: OneOf - Q: Fixture Power Limit - Help: Memory frequency
+                OpCode: OneOfOption - S: Auto
+                -Value:NumSize8(0)
+                OpCode: OneOfOption - S: Manual
+                -Value:NumSize8(1)
+            OpCode: OneOf - Q: Fixture controller - Help: Memory frequency
+                OpCode: OneOfOption - S: Disabled
+                -Value:NumSize8(0)
+                OpCode: OneOfOption - S: Enabled
+                -Value:NumSize8(1)
+"""
+        firmware = deps.config.firmware
+        with patch.object(firmware, 'collect_enhanced', return_value=(
+                json.dumps(questions), text, 'fixture', json.dumps([questions[1]]))) as backend, patch.object(
+                firmware, 'trusted_backend', return_value='/fixture/uefisettings'), patch.object(
+                siliconhelm, 'checked'), patch.object(native, 'read_file', return_value=records), patch.object(
+                snapshots, 'hardware', return_value={'fixture': True}), patch.object(deps.os, 'geteuid', return_value=0):
+            # Act
+            report = deps.collect(['Power Limit'], values=True)
+            # Assert
+            self.assertEqual(backend.call_count, 2)
+            parent = next(r for r in report['questions'] if r['scope'] == 'dependency')
+            child = next(r for r in report['questions'] if r['scope'] == 'matched question')
+            self.assertEqual(parent['encoded_value'], 1)
+            self.assertEqual(child['condition_results'][0]['result'], 'true')
+            ordinary, _ = deps.config.collect_rows()
+            self.assertNotIn('dependency_option_map', ordinary[1])
+
+    def test_sensitive_dependency_names_redacted_by_help_or_store(self):
+        for field in ('help', 'store'):
+            with self.subTest(field=field):
+                # Arrange
+                raw = fixture()
+                raw[1]['question']['name'] = 'Sensitive dependency'
+                if field == 'help':
+                    raw[1]['question']['help'] = 'Administrator password secret'
+                else:
+                    raw[1]['direct_native']['store']['name'] = 'PasswordStore'
+                # Act
+                report = deps.inventory(raw, ['Power Limit'], copy.deepcopy(raw))
+                # Assert
+                self.assertEqual(report['dependency_questions'], 0)
+                self.assertEqual(len(report['questions']), 1)
+                self.assertIsNone(report['questions'][0]['dependencies'][0]['name'])
+                self.assertNotIn('Sensitive dependency', json.dumps(report))
+                self.assertEqual(report['questions'][0]['condition_results'][0]['result'], 'unknown')
+
     def test_simulation_explicit_and_no_baseline_access(self):
         # Arrange
         output = io.StringIO()
