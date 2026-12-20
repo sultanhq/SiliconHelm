@@ -207,3 +207,39 @@ primitive. Complete selective restore planning, effective-value verification,
 sustained validation and physical recovery tests remain outstanding.
 Issue #7 remains open; the initial Nimbus access-path report and actual
 virtual lab execution for this head are still required.
+
+
+## v0.4.18–0.4.20 progress (combined release)
+
+Nimbus v0.4.17 physical access-path investigation found 66 scoped questions
+(21 expanded dependencies), 38 repeatable answers, 31 suppressed, 11
+disabled, 18 selectable and six unknown visibility states. Exact EFI store
+evidence included Setup (3245 bytes), CpuSetup (719), SaSetup (891),
+SetupCpuFeatures (61, attribute mask 7) and OcInfoPassToSetup (330,
+attribute mask 6). SystemAccess and SetupVolatileData were absent from the
+observed EFI namespace. Unknown GUID extensions prevented treating raw
+locations as verified byte offsets. The baseline still had 15 comparable
+persistent and 24 comparable runtime entries unchanged; all seven configured
+Linux health checks passed. Actual administrator authentication, restricted
+writes and their persistence were not established.
+
+v0.4.18 retains GUID opcode shape evidence and compares bounded, exact
+scalar location hypotheses with repeated backend values using read-only
+efivarfs. Unsupported layouts, disagreements and unresolved dependencies
+remain explicit, including hidden questions. Candidate agreement and
+hypothetical condition outcomes do not establish authority or applicability.
+
+v0.4.19 reports observable store-level barriers and the existing fwupd
+provider catalogue without attempting authorization or writes. v0.4.20 adds
+independent known-structure readback in the disposable virtual firmware
+fixture and optional same-field evidence throughout the external trial,
+including change, persistence, restoration and restored persistence. The
+trial still never performs the external change. Existing baselines are
+unchanged; no automatic restore or promotion is introduced.
+
+Next: obtain Nimbus read-only field reports; identify any remaining vendor
+extension and access dependencies from evidence; run the virtual lab on the
+reviewed commit. Demonstrate a verified, safe and reversible ordinary
+setting and tested physical recovery before considering any physical trial.
+Real Linux administrator authority, restricted-setting write support and
+persistent application remain separately unverified gates under issue #7.

@@ -57,13 +57,13 @@ def target(snapshot, ident):
     return matches[0]
 
 
-def collect(filters, ident, proposed=None):
+def collect(filters, ident, proposed=None, require_field=False):
     """Repeat ordinary discovery, never simulated. No hidden values become eligible."""
     platform = snapshots.hardware()
     if not platform.get('complete'):
         raise ValueError('Incomplete trial hardware identity')
-    rows, notes = config.collect_rows()
-    repeated, notes2 = config.collect_rows()
+    rows, notes = config.collect_rows(dependency_metadata=require_field) if require_field else config.collect_rows()
+    repeated, notes2 = config.collect_rows(dependency_metadata=require_field) if require_field else config.collect_rows()
     if snapshots.hardware() != platform:
         raise ValueError('Hardware changed during trial observation')
     a = snapshots.observe(rows, filters, platform, notes)
@@ -102,12 +102,18 @@ def collect(filters, ident, proposed=None):
                     raise ValueError('Use a different corroborated option')
             else:
                 raise ValueError('External trial requires a normal numeric or enum candidate')
+    if require_field:
+        import siliconhelm_fields as fields
+        a['field_witness'] = fields.witness(rows, repeated, filters,
+            siliconhelm.SYS/'firmware/efi/efivars', ident, one['observed'], proposed)
+        if snapshots.hardware() != platform:
+            raise ValueError('Hardware changed during field observation')
     return a
 
 
-def observation(root, filters, ident, proposed=None):
+def observation(root, filters, ident, proposed=None, require_field=False):
     boot = boot_id()
-    firmware = collect(filters, ident, proposed)
+    firmware = collect(filters, ident, proposed, require_field)
     runtime = live.collect()
     if runtime['hardware_fingerprint'] != firmware['hardware_fingerprint']:
         raise ValueError('Runtime and firmware hardware evidence disagree')
@@ -127,6 +133,21 @@ def read(root, name):
         raise ValueError('Malformed trial history') from exc
 
 
+def field_matches(record, obs, phase):
+    """Require the same layout, attributes, and distinct expected encoding."""
+    if record.get('require_field_evidence', False) is not True:
+        return False
+    spec = record['field_trial']
+    w = obs['firmware'].get('field_witness') or {}
+    wanted = spec['proposed_encoded'] if phase in (1, 2) else spec['original_encoded']
+    answer = record['proposed'] if phase in (1, 2) else record['original']
+    return (w.get('identity') == record['id'] and w.get('field') == spec['field']
+            and w.get('attribute_mask') == spec['attribute_mask']
+            and type(w.get('observed_encoded')) is int and w['observed_encoded'] == wanted
+            and w.get('observed_answer') == answer
+            and w.get('layout_verified') is False and w.get('write_allowed') is False)
+
+
 def _read(root, name):
     record = snapshots.read_private(path_for(root, name))
     if (not isinstance(record, dict) or record.get('schema') != SCHEMA or
@@ -135,7 +156,9 @@ def _read(root, name):
             or len(record['history']) > len(PHASES)+1
             or record['history'][-1].get('phase') != record['state']
             or not isinstance(record.get('original'), str) or not isinstance(record.get('proposed'), str)
-            or record['original'] == record['proposed']):
+            or record['original'] == record['proposed']
+            or type(record.get('require_field_evidence', False)) is not bool
+            or ('field_trial' in record) != record.get('require_field_evidence', False)):
         raise ValueError('Invalid trial record')
     initial = record['history'][0]
     if initial.get('phase') != 'prepared' or not isinstance(initial.get('observation'), dict):
@@ -149,6 +172,14 @@ def _read(root, name):
     target(snapshots.validate(initial['observation']['firmware']), record['id'])
     if target(initial['observation']['firmware'], record['id'])['observed'] != record['original']:
         raise ValueError('Invalid original trial evidence')
+    if record.get('require_field_evidence'):
+        spec = record['field_trial']
+        if (type(spec['original_encoded']) is not int or type(spec['proposed_encoded']) is not int
+                or spec['original_encoded'] == spec['proposed_encoded']
+                or type(spec['attribute_mask']) is not int or not spec['attribute_mask'] & 1
+                or not isinstance(spec['field'], dict)
+                or initial['observation']['firmware']['field_witness'].get('proposed_encoded') != spec['proposed_encoded']):
+            raise ValueError('Invalid field-trial identity')
     for index, event in enumerate(record['history']):
         if event['phase'] == 'quarantined':
             continue
@@ -163,6 +194,8 @@ def _read(root, name):
                 or target(firmware, record['id'])['observed'] !=
                 (record['proposed'] if index in (1, 2) else record['original'])):
             raise ValueError('Inconsistent trial evidence')
+        if record.get('require_field_evidence') and not field_matches(record, obs, index):
+            raise ValueError('Inconsistent field-trial evidence')
         if index in (2, 4) and obs['boot_id'] == record['history'][index-1]['observation']['boot_id']:
             raise ValueError('Persistence requires a distinct boot')
     return record
@@ -194,12 +227,14 @@ def result(record):
     return {**record, 'mode': 'operator-managed external trial observation',
             'write_allowed': False, 'restore_supported': False, 'health_verified': False,
             'linux_write_verified': False, 'admin_access_verified': False,
-            'note': ('Observed backend answers across distinct Linux boots only. '
-                     'Not proof of Linux writes, raw firmware storage, effective settings, stability '
+            'field_change_and_restoration_observed_across_boots': (
+                record.get('require_field_evidence') is True and record['state'] == PHASES[-1]),
+            'note': ('Observed backend answers and, if required, matching candidate bytes across distinct Linux boots. '
+                     'Not proof of Linux writes, verified vendor layout, effective settings, stability '
                      'or automatic restoration. No known-good baseline changes.')}
 
 
-def begin(root, name, filters, guid, question_id, expected, proposed, recovery, confirmed):
+def begin(root, name, filters, guid, question_id, expected, proposed, recovery, confirmed, require_field=False):
     if not recovery or not confirmed:
         raise ValueError('Require explicit tested recovery access and operator-confirmed external test')
     name = snapshots.label(name)
@@ -213,7 +248,7 @@ def begin(root, name, filters, guid, question_id, expected, proposed, recovery, 
         raise ValueError('Trial history limit reached; archive records off-host')
     if any(r['state'] not in TERMINAL for r in records):
         raise ValueError('Another trial is pending; review it first')
-    obs = observation(root, filters, ident, proposed)
+    obs = observation(root, filters, ident, proposed, require_field)
     original = target(obs['firmware'], ident)['observed']
     if original != expected:
         raise ValueError('Expected original value does not match repeated live observation')
@@ -221,6 +256,18 @@ def begin(root, name, filters, guid, question_id, expected, proposed, recovery, 
               'original': original, 'proposed': proposed, 'state': 'prepared',
               'operator_confirmed_recovery': True, 'operator_confirmed_external_test': True,
               'history': [{'phase': 'prepared', 'observation': obs}]}
+    if require_field:
+        w = obs['firmware'].get('field_witness') or {}
+        if (type(w.get('observed_encoded')) is not int or type(w.get('proposed_encoded')) is not int
+                or w['observed_encoded'] == w['proposed_encoded']
+                or type(w.get('attribute_mask')) is not int or not w['attribute_mask'] & 1
+                or not isinstance(w.get('field'), dict)):
+            raise ValueError('Missing distinct nonvolatile field evidence')
+        record['require_field_evidence'] = True
+        record['field_trial'] = {'field': w['field'], 'attribute_mask': w['attribute_mask'],
+            'original_encoded': w['observed_encoded'], 'proposed_encoded': w['proposed_encoded']}
+        if not field_matches(record, obs, 0):
+            raise ValueError('Original field evidence disagrees')
     snapshots.save_private(path_for(root, name), record)
     return result(record)
 
@@ -253,7 +300,7 @@ def advance(root, name):
         # retryable pending trial. Preserve the fast same-boot wait.
         if persistence_step and boot_id() == prior['boot_id']:
             return {**result(record), 'waiting_for_distinct_boot': True}
-        obs = observation(root, record['filters'], record['id'])
+        obs = observation(root, record['filters'], record['id'], require_field=record.get('require_field_evidence', False))
         # Fresh scope and schema must match, and all other originally comparable
         # values must remain unchanged. Unknown coverage remains unknown.
         diff = snapshots.diff(initial['firmware'], obs['firmware'])
@@ -269,6 +316,8 @@ def advance(root, name):
             reason = 'Health policy changed'
         elif current['observed'] != wanted:
             reason = 'Unexpected target value'
+        elif record.get('require_field_evidence') and not field_matches(record, obs, PHASES.index(next_phase)):
+            reason = 'Candidate field identity, attributes or value changed unexpectedly'
         elif persistence_step and obs['boot_id'] == prior['boot_id']:
             return {**result(record), 'waiting_for_distinct_boot': True}
         else:
@@ -287,7 +336,7 @@ def command(root, args):
         action = args.snapshot_action
         if action == 'trial-begin':
             return begin(root, args.label, args.name, args.form_set_guid, args.question_id,
-                         args.expect, args.value, args.recovery_access, args.confirm_external_test)
+                         args.expect, args.value, args.recovery_access, args.confirm_external_test, args.require_field_evidence)
         if action == 'trial-observe':
             return advance(root, args.label)
         if action == 'trial-status':
