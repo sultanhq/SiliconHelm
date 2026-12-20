@@ -190,6 +190,34 @@ class TrialTests(unittest.TestCase):
             self.assertNotIn('private diagnostic', json.dumps(result))
             self.assertEqual(trial.advisory(root)['severity'], 'warning')
 
+    def test_unavailable_persistence_boot_identity_quarantines(self):
+        for phase in ('changed observed', 'original observed'):
+            for error in (ValueError('invalid private boot ID'), OSError('unavailable private boot ID')):
+                with self.subTest(phase=phase, error=type(error).__name__), tempfile.TemporaryDirectory() as tmp:
+                    # Arrange - reach either persistence phase using synthetic observations.
+                    root = Path(tmp)
+                    self.begin(root)
+                    self.advance(root, sample('2400'))
+                    if phase == 'original observed':
+                        self.advance(root, sample('2400', 'boot-b'))
+                        self.advance(root, sample('Auto', 'boot-c'))
+                    self.assertEqual(trial.read(root, 'fixture')['state'], phase)
+                    # Act - fail the preliminary boot identity read.
+                    with patch.object(trial, 'boot_id', side_effect=error), patch.object(
+                            trial, 'observation') as observation:
+                        result = trial.advance(root, 'fixture')
+                    # Assert - terminal quarantine is persisted and no further observation/replay occurs.
+                    observation.assert_not_called()
+                    self.assertEqual(result['state'], 'quarantined')
+                    self.assertEqual(trial.read(root, 'fixture')['state'], 'quarantined')
+                    self.assertEqual(result['original'], 'Auto')
+                    self.assertNotIn(str(error), json.dumps(result))
+                    self.assertFalse(result['write_allowed'])
+                    self.assertEqual(trial.advisory(root)['pending_count'], 0)
+                    self.assertEqual(trial.advisory(root)['quarantined_count'], 1)
+                    with self.assertRaises(ValueError):
+                        self.advance(root, sample('2400', 'boot-d'))
+
     def test_requires_operator_confirmation_and_only_one_pending_trial(self):
         # Arrange
         with tempfile.TemporaryDirectory() as tmp:

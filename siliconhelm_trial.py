@@ -244,13 +244,15 @@ def advance(root, name):
     initial = record['history'][0]['observation']
     prior = record['history'][-1]['observation']
     persistence_step = state in ('changed observed', 'original observed')
-    if persistence_step and boot_id() == prior['boot_id']:
-        return {**result(record), 'waiting_for_distinct_boot': True}
     next_phase = PHASES[PHASES.index(state)+1]
     wanted = record['proposed'] if state in ('prepared', 'changed observed') else record['original']
     reason = None
     obs = None
     try:
+        # Missing or malformed boot identity is unavailable evidence, not a
+        # retryable pending trial. Preserve the fast same-boot wait.
+        if persistence_step and boot_id() == prior['boot_id']:
+            return {**result(record), 'waiting_for_distinct_boot': True}
         obs = observation(root, record['filters'], record['id'])
         # Fresh scope and schema must match, and all other originally comparable
         # values must remain unchanged. Unknown coverage remains unknown.
