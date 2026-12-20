@@ -435,3 +435,44 @@ No automatic promotion, restore, write support or reboot is introduced.
 A coverage report diagnoses the actual installed backend and firmware. Some
 boards, including vendor-specific AMI forms, may gain no new comparables;
 no reduction in unknown settings is guaranteed without physical validation.
+
+## v0.4.13 — hidden settings and dependencies
+
+Hidden does not mean unsupported. Inspect any matching questions (visible,
+suppressed, disabled, grayed-out or unresolved), without changing the baseline:
+
+```sh
+sudo siliconhelm bios snapshot hidden --name 'Power Limit' --name 'DRAM Frequency'
+```
+
+The native IFR parser exposes symbolic postfix instructions for a subset of
+standard UEFI enclosing suppression, disable and gray-out expressions:
+question-ID/value equality, question-ID equality, value-list membership,
+direct question references, integer/Boolean literals and Boolean/comparison
+operators. Scoped expressions have bounded parsing and arity checks.
+Unsupported instructions, nested expression semantics, malformed expressions
+and unresolved references remain partial. Dependency targets are correlated
+by unique form-set/question identity and matching native package, even if
+their names do not match the filter. No dynamic expression evaluation,
+recursive rule resolution, cross-form-set reference resolution or hardware
+applicability proof is provided. Legacy visibility and baseline semantics
+are unchanged.
+
+To explicitly inspect repeatable backend-reported answers and advertised
+enum choices, run a second read:
+
+```sh
+sudo siliconhelm bios snapshot hidden --name 'Power Limit' --name 'DRAM Frequency' --values
+```
+
+Values are withheld when identities, backend state, flags, native metadata,
+answers or observations disagree, or when annotation, range or option
+evidence is insufficient. Numeric answers currently support the established
+unsigned decimal range/step rules only. Advertised choices may themselves
+be hidden or inapplicable; they are not validated configuration options.
+Firmware labels may include values. Keep detailed output private; sensitive
+question names and answers are omitted, and dependent values are not exported.
+
+These are separately labeled inspection observations, not independent
+verification of stored bytes. No raw EFI variable decoding, vendor callbacks,
+setting changes, baseline changes, reboot or restoration are introduced.

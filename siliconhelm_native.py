@@ -53,6 +53,88 @@ def literal_condition(data, offset):
     return data[offset]==0x46
 
 
+# UEFI 2.10 chapter 33: an expression is a single unscoped opcode or
+# a sequence enclosed by the first opcode's scope. Decode a bounded subset
+# as symbolic postfix instructions, never execute firmware expressions.
+def expression_token(b):
+    op = b[0]
+    size = len(b)
+    if op == 0x12 and size == 6:
+        return {'op': 'EQ_ID_VAL', 'questions': [u16(b, 2)], 'value': u16(b, 4)}
+    if op == 0x13 and size == 6:
+        return {'op': 'EQ_ID_ID', 'questions': [u16(b, 2), u16(b, 4)]}
+    if op == 0x14 and size >= 6 and size == 6 + 2*u16(b, 4):
+        return {'op': 'EQ_ID_LIST', 'questions': [u16(b, 2)],
+                'values': [u16(b, i) for i in range(6, size, 2)]}
+    if op == 0x40 and size == 4:
+        return {'op': 'QUESTION_REF1', 'questions': [u16(b, 2)]}
+    widths = {0x42: 1, 0x43: 2, 0x44: 4, 0x45: 8}
+    if op in widths and size == 2 + widths[op]:
+        return {'op': 'UINT', 'value': int.from_bytes(b[2:], 'little')}
+    simple = {0x15: 'AND', 0x16: 'OR', 0x17: 'NOT', 0x2f: 'EQUAL',
+              0x30: 'NOT_EQUAL', 0x31: 'GREATER_THAN', 0x32: 'GREATER_EQUAL',
+              0x33: 'LESS_THAN', 0x34: 'LESS_EQUAL', 0x46: 'TRUE', 0x47: 'FALSE'}
+    if op in simple and size == 2:
+        return {'op': simple[op]}
+    return {'op': 'unsupported', 'opcode': f'0x{op:02x}'}
+
+
+def decode_expression(data, offset):
+    tokens = []
+    complete = True
+    depth = 0
+    end = None
+    for index in range(128):
+        if offset + 2 > len(data):
+            break
+        op, header = data[offset:offset+2]
+        length = header & 127
+        scoped = bool(header & 128)
+        if length < 2 or offset + length > len(data):
+            break
+        b = data[offset:offset+length]
+        offset += length
+        if op == 0x29:
+            if length != 2 or scoped or depth == 0:
+                break
+            depth -= 1
+            if depth == 0:
+                end = offset
+                break
+            continue
+        token = expression_token(b)
+        if index and scoped or depth > 1:
+            complete = False  # Nested expression semantics not implemented.
+        if token['op'] == 'unsupported':
+            complete = False
+        tokens.append(token)
+        if scoped:
+            depth += 1
+        if index == 0 and not scoped:
+            end = offset
+            break
+    # Require a known statement/END boundary after the expression, rather
+    # than guessing that an unexpected unscoped opcode was the entire test.
+    boundary = end is not None and end < len(data) and data[end] in (
+        1, 2, 3, 5, 6, 7, 0x08, 0x09, 0x0a, 0x0c, 0x0f, 0x19, 0x1e,
+        0x24, 0x25, 0x26, 0x29, 0x5f)
+    # Validate postfix arity; do not evaluate question references or cast types.
+    stack = 0
+    for token in tokens:
+        op = token['op']
+        if op in ('EQ_ID_VAL', 'EQ_ID_ID', 'EQ_ID_LIST', 'QUESTION_REF1', 'UINT', 'TRUE', 'FALSE'):
+            stack += 1
+        elif op == 'NOT':
+            if stack < 1: complete = False
+        elif op != 'unsupported':
+            if stack < 2: complete = False
+            stack -= 1
+    complete = bool(complete and boundary and stack == 1)
+    refs = sorted({qid for token in tokens for qid in token.get('questions', [])})
+    return {'status': 'decoded symbolic expression' if complete else 'partial or unsupported expression',
+            'postfix': tokens, 'question_ids': refs, 'evaluation': 'not evaluated'}
+
+
 def condition_status(conditions):
     if any(c['kind']=='SuppressIf' and c['result'] is True for c in conditions): return 'literal suppression candidate'
     if any(c['kind'] in ('GrayOutIf','DisableIf') and c['result'] is True for c in conditions): return 'literal disabled candidate'
@@ -104,7 +186,7 @@ def forms(data,package,base):
         b=data[pos:pos+length]
         if op==0x29:
             if not stack: raise siliconhelm.SiliconHelmError('Unbalanced IFR scopes')
-            closed,_=stack.pop()
+            closed,_,_=stack.pop()
             if closed in TYPES: active=None
             if closed==1: form=None
             if closed==0x0e:
@@ -134,12 +216,13 @@ def forms(data,package,base):
                 stores[ident]=entry if ident not in stores else None
             elif op in TYPES and group and form is not None:
                 if length<13: raise siliconhelm.SiliconHelmError('Short question header')
-                active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
+                active={'package':package,'guid':group,'form_id':form,'kind':TYPES[op],'question_id':u16(b,6),'prompt_id':u16(b,2),'help_id':u16(b,4),'varstore_id':u16(b,8),'varstore_info_raw':u16(b,10),'flags':b[12],'binary_offset':base+pos,'conditional_scopes':[CONDITIONS[x] for x,_,_ in stack if x in CONDITIONS], 'conditions':[{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS], 'visibility':condition_status([{'kind':CONDITIONS[x],'result':v} for x,v,_ in stack if x in CONDITIONS]),'write_allowed':False,'option_values':[]}
                 if op==7:
                     active['numeric_bounds']=unsigned_bounds(b)
                     encoding=numeric_encoding(b)
                     if encoding is not None:
                         active['numeric_encoding']=encoding
+                active['condition_expressions']=[{'kind': CONDITIONS[x], **expr} for x,_,expr in stack if x in CONDITIONS]
                 local.append(active)
                 if not scoped: active=None
             elif op==0x09 and active is not None and length>=6:
@@ -149,7 +232,9 @@ def forms(data,package,base):
                     active['option_values'].append([typ,int.from_bytes(b[6:6+size],'little')])
                 else:
                     active['option_values'].append(None)
-            if scoped: stack.append((op,literal_condition(data,pos+length) if op in CONDITIONS else None))
+            if scoped:
+                stack.append((op, literal_condition(data,pos+length) if op in CONDITIONS else None,
+                              decode_expression(data,pos+length) if op in CONDITIONS else None))
         pos+=length
     if stack or group: raise siliconhelm.SiliconHelmError('Unclosed IFR scope')
     return out

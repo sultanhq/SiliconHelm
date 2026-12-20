@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.12'
+VERSION = '0.4.13'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -208,6 +208,7 @@ def main(argv=None):
     a=b.add_parser('runtime',help='Read-only Linux runtime capability and optional filtered HII evidence'); a.add_argument('--name',help='Case-insensitive setting name substring; invokes trusted HII read backend')
     a=b.add_parser('snapshot',help='Private semantic snapshots and read-only drift').add_subparsers(dest='snapshot_action',required=True)
     p=a.add_parser('coverage', help='Explain read-only discovery coverage without saving a snapshot'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
+    p=a.add_parser('hidden', help='Inspect hidden settings and symbolic dependencies without changing baselines'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope'); p.add_argument('--values',action='store_true',help='Repeat discovery and show corroborated backend-reported values (private output)')
     p=a.add_parser('capture'); p.add_argument('label'); p.add_argument('--name',required=True,action='append',help='Setting name substring; repeat for scope')
     p=a.add_parser('diff'); p.add_argument('before'); p.add_argument('after')
     p=a.add_parser('baseline'); p.add_argument('label'); p.add_argument('--confirm-healthy',action='store_true')
