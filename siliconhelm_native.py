@@ -9,12 +9,18 @@ import re
 import struct
 import uuid
 from pathlib import Path
-from collections import defaultdict
+from collections import defaultdict, Counter
 import siliconhelm
 
 TYPES={5:'OneOf',6:'CheckBox',7:'Numeric'}
 CONDITIONS={0x0a:'SuppressIf',0x19:'GrayOutIf',0x1e:'DisableIf'}
 MAX=32*1024*1024
+# Public EDK II MdeModulePkg GUID declarations. Detection only: a bit-store
+# marker changes the interpretation of VarStoreInfo; do not guess bit offsets.
+BIT_VARSTORE_GUID='82DDD68B-9163-4187-9B27-20A8FD60A71D'
+TIANO_IFR_GUID='0F0B1735-87A0-4193-B266-538C38AF48CE'
+FRAMEWORK_IFR_GUID='31CA5D1A-D511-4931-B782-AE6B2B178CD7'
+MAX_GUID_SHAPES=64
 
 def guid(b): return str(uuid.UUID(bytes_le=b)).upper()
 def u16(b,i): return struct.unpack_from('<H',b,i)[0]
@@ -178,7 +184,7 @@ def numeric_encoding(b):
 
 
 def forms(data,package,base):
-    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False
+    pos=0; stack=[]; group=None; form=None; stores={}; out=[]; local=[]; active=None; vendor_extension=False; extensions=Counter(); extension_overflow=False
     while pos<len(data):
         if len(data)-pos<2: raise siliconhelm.SiliconHelmError('Truncated IFR opcode')
         op=data[pos]; length=data[pos+1]&127; scoped=bool(data[pos+1]&128)
@@ -193,6 +199,10 @@ def forms(data,package,base):
                 for r in local:
                     r['store']=stores.get(r['varstore_id'])
                     r['vendor_extension_present']=vendor_extension
+                    r['guid_opcode_inventory']={
+                        'shapes':[{'guid':g,'opcode_length':size,'scoped':scoped_guid,'count':count}
+                                  for (g,size,scoped_guid),count in sorted(extensions.items())],
+                        'truncated':extension_overflow}
                     # Vendor GUID opcodes may alter standard storage/encoding
                     # semantics, even outside the immediate question scope.
                     if vendor_extension:
@@ -202,9 +212,14 @@ def forms(data,package,base):
         else:
             if op==0x0e:
                 if length<23 or group is not None or not scoped: raise siliconhelm.SiliconHelmError('Invalid formset')
-                group=guid(b[2:18]); stores={}; local=[]; vendor_extension=False
+                group=guid(b[2:18]); stores={}; local=[]; vendor_extension=False; extensions=Counter(); extension_overflow=False
             elif op==0x5f and group:
                 vendor_extension=True
+                shape=(guid(b[2:18]) if length>=18 else 'malformed',length,scoped)
+                if shape in extensions or len(extensions)<MAX_GUID_SHAPES:
+                    extensions[shape]+=1
+                else:
+                    extension_overflow=True
             elif op==1 and group:
                 if length<6 or not scoped: raise siliconhelm.SiliconHelmError('Invalid form')
                 form=u16(b,2)
@@ -222,10 +237,15 @@ def forms(data,package,base):
                 # Standard Numeric/OneOf flags encode width in their low two bits.
                 # Hints only: vendor extensions invalidate them, and the raw
                 # VarStoreInfo field is never treated as a verified byte offset.
+                if op in (5,7) and length>=14:
+                    active['scalar_header_hint']={'flags_raw':b[13],'opcode_length':length}
                 if op in (5,7) and length>=14 and b[13]&0xfc in (0,0x10,0x20):
                     width=1<<(b[13]&3)
                     if length==14+3*width:
                         active['standard_width_candidate']=width
+                        # Retain a purely hypothetical standard-header interpretation
+                        # even when a GUID extension invalidates standard evidence.
+                        active['scalar_header_hint']['width_if_standard']=width
                 if op==7:
                     active['numeric_bounds']=unsigned_bounds(b)
                     encoding=numeric_encoding(b)

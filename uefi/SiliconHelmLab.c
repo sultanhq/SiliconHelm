@@ -73,6 +73,23 @@ STATIC EFI_STATUS ReadSample(EFI_HII_CONFIG_ROUTING_PROTOCOL *Routing,
     Print(L"SH_LAB unexpected decoded block index=%u\r\n", (UINT32)Size);
     goto Exit;
   }
+  // Independently read the exact DriverSample variable. This test is
+  // restricted to the disposable fixture and does not infer physical AMI
+  // routing or Linux runtime visibility (this fixture has boot access).
+  {
+    DRIVER_SAMPLE_CONFIGURATION Stored;
+    UINTN StoredSize = sizeof(Stored);
+    UINT32 Attributes = 0;
+    Status = gRT->GetVariable(L"MyIfrNVData", &SampleGuid, &Attributes, &StoredSize, &Stored);
+    if (EFI_ERROR(Status) || StoredSize != sizeof(Stored) ||
+        !(Attributes & EFI_VARIABLE_NON_VOLATILE) ||
+        Stored.HowOldAreYouInYears != Data.HowOldAreYouInYears) {
+      Print(L"SH_LAB independent fixture variable read disagrees\r\n");
+      Status = EFI_COMPROMISED_DATA;
+      goto Exit;
+    }
+    Print(L"SH_STORAGE_CORROBORATED value=%u\r\n", Stored.HowOldAreYouInYears);
+  }
   *Value = Data.HowOldAreYouInYears;
 Exit:
   if (Current != NULL) FreePool(Current);

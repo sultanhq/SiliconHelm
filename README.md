@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.17 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.20 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -610,3 +610,76 @@ Nimbus initial acceptance: run the new access-path report over SSH, then
 the existing boot-check service and inspect its journal. This requires
 no reset, change, or reboot. A physical external trial is a later optional
 step, after evidence and recovery review.
+
+
+## v0.4.18–0.4.20 — field corroboration and write-route evidence
+
+Delivered together as **0.4.20**, with no new physical firmware write
+primitive. The previous external trial interface remains available.
+
+### v0.4.18: corroborate declared field candidates
+
+```sh
+sudo siliconhelm bios snapshot fields --name "Power Limit" --name "DRAM Frequency"
+sudo siliconhelm bios snapshot fields --name "Power Limit" --name "DRAM Frequency" --compare-administrator
+```
+
+This investigation retains the GUID opcode shapes (including unknown
+vendor GUIDs) and raw standard-header hints. It does not assume a
+vendor extension has standard byte semantics. It rejects malformed or
+incomplete GUID coverage, recognized EDK II bit-store markers, unsupported
+scalar headers, inconsistent identities and out-of-bounds fields.
+Only exact scoped buffer variables with a repeated native identity and
+matching declared EFI payload size are read. Bounded read-only efivarfs
+reads compare the entire variable twice in memory, then compare the one
+declared candidate offset/width with a repeatable encoded backend reference.
+There is no search for a convenient matching offset and no raw payload,
+payload hash or mismatching raw value in the report. Depending on the
+backend's own implementation, the two read routes may interpret the same
+bytes, and agreement (especially zero or overlapping aliases) is not
+proof of correct vendor field semantics. The report counts distinct
+agreeing locations, nonzero agreements and other known candidate range
+overlaps. Unrecognized extensions and unsupported fields remain unresolved.
+
+Dependencies with no reference may contribute to explicitly hypothetical
+condition results, not actual visibility or authentication. Optional
+administrator comparison uses backend simulation only; even an agreeing
+administrator-only value cannot establish real administrator access.
+Reports contain private configuration observations; review before sharing.
+
+### v0.4.19: identify available write-route evidence
+
+For each readable candidate store, report nonvolatile/runtime attributes,
+observable filesystem read-only and immutable flags, authenticated-write
+attributes and mode bits. Inspect the existing fwupd catalogue for
+advertised writable enumerations without inferring a HII identity mapping.
+Absence of a reported barrier does not prove permission or safe routing.
+No write-open, flag removal, authentication change, ConfigAccess callback,
+new write command or capability claim is introduced. Linux administrator
+authentication and administrator-restricted setting writes remain unverified.
+
+### v0.4.20: corroborate change and restoration across boots
+
+The disposable OVMF fixture now requires independent GetVariable readback
+of its known sample structure in addition to HII ConfigRouting results,
+including after separate reboot and restoration. This exercises a known
+virtual layout, not MSI hardware or Linux administrator authentication.
+
+For an independently approved external trial, add
+`--require-field-evidence` to the existing `trial-begin` command.
+This additionally requires a matching normal-mode, nonvolatile scalar
+candidate without known overlapping candidate ranges and with a distinct
+corroborated alternate encoding. Each subsequent observation must retain
+the same layout hypothesis, attribute mask and correct encoded value, as
+well as meeting the existing hardware, scope, health and separate-boot
+checks. Changed or missing evidence quarantines the trial. A successful
+trial reports field change and restoration observed across boots; it still
+does not prove a Linux write mechanism, vendor-layout identity, effective
+behaviour or stability. The observer never performs or authorizes the
+change, reboot or restoration.
+
+Initial Nimbus acceptance is strictly read-only: run the fields reports
+above and the existing boot-check service. Do not start an external trial
+until a specific safe ordinary setting, an independent edit route and
+physical recovery are agreed. Issue [#7](https://github.com/sultanhq/SiliconHelm/issues/7)
+remains the physical write release gate.

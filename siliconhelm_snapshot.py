@@ -543,6 +543,9 @@ def command(args):
     if action == 'dependencies':
         import siliconhelm_dependencies
         return siliconhelm_dependencies.collect(args.name, args.values, args.simulate_access_level)
+    if action == 'fields':
+        import siliconhelm_fields
+        return siliconhelm_fields.collect(args.name, args.compare_administrator)
     if action == 'access-paths':
         import siliconhelm_access
         return siliconhelm_access.collect(args.name)
