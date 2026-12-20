@@ -261,6 +261,135 @@ def collect(filters, *, coverage=False):
     return observe(rows, filters, after, notes, coverage=coverage)
 
 
+def hidden_inventory(rows, filters, repeated=None):
+    """Inspect visibility and dependency evidence independently of drift eligibility.
+
+    Optional values are repeatable *backend reports*, not independently verified
+    stored bytes, effective settings, or authorization to change anything.
+    """
+    filters = normalize_filters(filters)
+    counts = evidence.key_counts(rows)
+    repeat_counts = evidence.key_counts(repeated or [])
+    repeat_map = {evidence.identity(r['question']): r for r in repeated or []}
+    index = {evidence.identity(r['question']): r for r in rows}
+    sensitive = re.compile(r'password|passphrase|secret|credential|private key|pin code', re.I)
+
+    def unique(row):
+        key = evidence.identity(row['question'])
+        n = row.get('direct_native') or {}
+        return bool(key and counts[key] == 1 and row.get('extended_backend')
+                    and n.get('identity_unique') is True and evidence.native_identity(n) == key)
+
+    def display_value(row):
+        key = evidence.identity(row['question'])
+        other = repeat_map.get(key)
+        q = row['question']
+        n = row.get('direct_native') or {}
+        if not unique(row) or repeat_counts[key] != 1 or not other or not other.get('extended_backend'):
+            return None, 'missing or ambiguous repeated identity'
+        if (q != other['question'] or n != other.get('direct_native')
+                or row.get('evidence_state') != other.get('evidence_state')):
+            return None, 'repeated observations disagree'
+        if row.get('evidence_state') not in evidence.BLOCKED | {'selectable candidate'}:
+            return None, 'visibility evidence unresolved or conflicting'
+        flags = q.get('flags')
+        if not isinstance(flags, list) or any(f not in ('RESET_REQUIRED', 'READ_ONLY') for f in flags):
+            return None, 'callback or unsupported question flags'
+        nf = n.get('flags')
+        if type(nf) is not int or nf & ~0x11 or ('READ_ONLY' in flags) != bool(nf & 1) or ('RESET_REQUIRED' in flags) != bool(nf & 0x10):
+            return None, 'native and backend flags not corroborated'
+        if (n.get('store') or {}).get('type') not in ('buffer', 'EFI buffer'):
+            return None, 'unsupported storage metadata'
+        answer, annotation = evidence.answer_parts(row)
+        if annotation and annotation not in ('<suppressed>', '<grayed-out>', '<disabled>'):
+            return None, 'ambiguous backend annotation'
+        if not answer.strip() or '<' in answer or '>' in answer or answer.casefold().startswith(('unknown', 'unavailable')):
+            return None, 'backend answer unavailable'
+        if n.get('kind') in ('OneOf', 'CheckBox'):
+            labels = [evidence.answer_parts({'question': {'answer': option}, 'extended_backend': True})[0]
+                      for option in q['options']]
+            if labels.count(answer) != 1:
+                return None, 'answer not uniquely present in inclusive options'
+        elif n.get('kind') == 'Numeric':
+            # Validate only the existing unsigned-decimal bounds, without
+            # changing original visibility or reusing the result in preflight.
+            bounds = n.get('numeric_bounds')
+            if not isinstance(bounds, dict) or not re.fullmatch(r'[0-9]{1,20}', answer):
+                return None, 'numeric representation not corroborated'
+            lo, hi, step = (bounds.get(k) for k in ('min', 'max', 'step'))
+            if any(type(v) is not int for v in (lo, hi, step)) or not 0 <= lo <= int(answer) <= hi or step < 0 or (step and (int(answer)-lo) % step):
+                return None, 'numeric answer outside bounds or step'
+        else:
+            return None, 'unsupported question kind'
+        return answer, 'repeatable backend-reported value'
+
+    result = []
+    omitted = 0
+    for row in rows:
+        q = row['question']
+        if not any(f in q['name'].casefold() for f in filters):
+            continue
+        if sensitive.search(q['name']):
+            omitted += 1
+            continue
+        key = evidence.identity(q)
+        n = row.get('direct_native') or {}
+        valid = unique(row)
+        conditions = n.get('condition_expressions', []) if valid else []
+        dependencies = []
+        for qid in sorted({qid for c in conditions for qid in c['question_ids']}):
+            target = index.get((key[0], qid))
+            tn = (target.get('direct_native') or {}) if target else {}
+            resolved = bool(target and unique(target) and tn.get('package') == n.get('package'))
+            # Do not leak sensitive dependency names or their reported answers.
+            name = target['question']['name'] if resolved else None
+            dependencies.append({'question_id': qid, 'name': name if name and not sensitive.search(name) else None,
+                                 'identity': 'unique same-package candidate' if resolved else 'unresolved'})
+        value, value_state = display_value(row) if repeated is not None else (None, 'not requested')
+        # Advertised enum choices are metadata, not valid/active options.
+        # Include only explicitly requested, repeatable, uniquely identified
+        # records; callback and hidden items may still advertise choices.
+        other = repeat_map.get(key)
+        options = None
+        if (repeated is not None and valid and repeat_counts[key] == 1 and other
+                and other.get('extended_backend') and q == other['question']
+                and n == other.get('direct_native') and n.get('kind') in ('OneOf', 'CheckBox')):
+            options = q['options']
+
+        result.append({'id': f'{key[0]}:{key[1]}' if valid else None, 'name': q['name'],
+                       'visibility': row.get('evidence_state', 'unknown'),
+                       'native_visibility': n.get('visibility') if valid else None,
+                       'native_kind': n.get('kind') if valid else None,
+                       'conditions': conditions, 'dependencies': dependencies,
+                       'dependency_status': ('partial or unknown' if not valid or 'condition_expressions' not in n
+                                             or any(c['status'] != 'decoded symbolic expression' for c in conditions)
+                                             or any(d['identity'] == 'unresolved' for d in dependencies)
+                                             else 'decoded enclosing conditions only'),
+                       'reported_value': value, 'value_state': value_state,
+                       'advertised_options': options,
+                       'native_numeric_bounds': n.get('numeric_bounds') if valid else None,
+                       'applicability_verified': False, 'write_allowed': False})
+    return {'mode': 'read-only hidden setting inventory', 'filters': filters,
+            'matched_questions': len(result)+omitted, 'sensitive_omitted': omitted,
+            'visibility_counts': dict(sorted(Counter(r['visibility'] for r in result).items())),
+            'value_counts': dict(sorted(Counter(r['value_state'] for r in result).items())),
+            'questions': sorted(result, key=lambda r: (r['id'] or '', r['name'])),
+            'write_allowed': False, 'restore_supported': False,
+            'note': 'Symbolic enclosing conditions only; no live expression evaluation, applicability proof or baseline changes. Repeated backend reports are not independent stored-value verification.'}
+
+
+def collect_hidden(filters, values=False):
+    if os.geteuid() != 0:
+        raise siliconhelm.SiliconHelmError('Run with sudo for live hidden setting discovery')
+    filters = normalize_filters(filters)
+    before = hardware()
+    rows, _ = config.collect_rows()
+    repeated = config.collect_rows()[0] if values else None
+    if before != hardware():
+        raise ValueError('Hardware evidence changed during discovery')
+    return hidden_inventory(rows, filters, repeated)
+
+
 def validate(snapshot):
     if not isinstance(snapshot, dict) or snapshot.get('schema') != SCHEMA:
         raise ValueError('Unsupported snapshot schema')
@@ -407,6 +536,8 @@ def command(args):
     action = args.snapshot_action
     if action == 'coverage':
         return collect(args.name, coverage=True)
+    if action == 'hidden':
+        return collect_hidden(args.name, args.values)
     root = directory()
     if action in ('boot-check', 'boot-status'):
         import siliconhelm_bootcheck

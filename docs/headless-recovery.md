@@ -139,3 +139,18 @@ not configuration candidates; previous baselines remain untouched. The actual
 Nimbus coverage improvement requires physical evidence. Issue #7 remains
 open: no new persistent write path, transaction quarantine, or selective
 restore is enabled.
+
+## v0.4.13 progress
+
+Nimbus v0.4.12 installed and coverage diagnosis succeeded: all 45 scoped
+questions were accounted for, with 15 comparable, 26 reported suppressed,
+one unresolved callback, and three unresolved values or applicability.
+Hidden settings are first-class inventory targets, not excluded from
+discovery merely because firmware hides them.
+
+v0.4.13 adds symbolic enclosing-condition/dependency inspection and opt-in
+repeatable backend-reported answers and choices, separate from baseline
+comparability and configuration eligibility. Unsupported expressions and
+callbacks remain unverified. It does not execute conditions or infer
+hardware applicability. No new writes or restoration paths; issue #7
+remains open.
