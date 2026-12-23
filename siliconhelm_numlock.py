@@ -6,6 +6,7 @@ external backend, not this module, writes EFI data. The private journal is
 durable before invoking it; a failed or interrupted attempt is never replayed.
 """
 from typing import NamedTuple
+import uuid
 import hashlib
 import subprocess
 import re
@@ -73,23 +74,34 @@ BOOTS = {
 STATES = {'prepared', 'calibrated', *WRITES, *BOOTS, 'complete', 'write interrupted', 'quarantined'}
 
 
+class TrialError(ValueError):
+    """Controlled messages suitable for the private trial report."""
+
+
+class HealthPending(TrialError):
+    def __init__(self, observed, failed):
+        self.observed = observed
+        super().__init__('Health checks pending: ' + ', '.join(failed))
+
+
+def failure(exc):
+    # Never expose raw backend, OS or parser exception text.
+    return str(exc) if isinstance(exc, TrialError) else 'Evidence unavailable: ' + type(exc).__name__
+
+
 def require(ok, message):
     if not ok:
-        raise ValueError(message)
+        raise TrialError(message)
 
 
 def platform_profile(platform):
     board = platform.get('board') or {}
     version = board.get('bios_version')
     require(platform.get('complete') is True and version in PROFILES,
-            f'Incomplete identity or unsupported NumLock BIOS {version!r}; expected 1.91 or 1.E0')
+            'Incomplete identity or unsupported NumLock BIOS; expected 1.91 or 1.E0')
     expected = BOARD
     if version == '1.E0':
-        # No independently supplied build date. Bind it through the complete
-        # baseline and journal fingerprints and pin both measured IFR schemas.
-        expected = dict(BOARD, bios_version=version, bios_date=board.get('bios_date'))
-        require(re.fullmatch(r'[0-9]{2}/[0-9]{2}/[0-9]{4}', board.get('bios_date') or ''),
-                'Missing or unexpected MSI BIOS date')
+        expected = dict(BOARD, bios_version=version, bios_date='04/22/2026')
     require(board == expected, 'MSI board, vendor or BIOS build differs from NumLock profile')
     return PROFILES[version]
 
@@ -279,10 +291,10 @@ def observation(root):
                 'Previously comparable BIOS baseline no longer matches')
     policy = health.check(root)
     runtime = live.check(root)
-    require(policy.get('policy_passed') is True and policy.get('policy_digest')
-            and runtime.get('severity') == 'notice' and not runtime.get('changed')
+    require(policy.get('policy_digest') and policy.get('checks'), 'Health policy evidence unavailable')
+    require(runtime.get('severity') == 'notice' and not runtime.get('changed')
             and runtime.get('unchanged', 0) > 0 and not runtime.get('coverage_lost'),
-            'Current configured health and runtime baseline must pass')
+            'Runtime baseline drift or insufficient coverage')
     require(platform == snapshots.hardware() and boot == trial.boot_id(),
             'Hardware or boot changed during trial observation')
     reviewed_backend()
@@ -294,6 +306,10 @@ def observation(root):
             'other_bytes': hashlib.sha256(data[:4]+data[5:]).hexdigest(),
             'attributes': meta['attribute_mask']}
     revalidate_evidence(root, observed)
+    if policy.get('policy_passed') is not True:
+        failed = sorted(k for k, v in policy['checks'].items() if v['state'] != 'pass')
+        require(failed, 'Inconsistent health check evidence')
+        raise HealthPending(observed, failed)
     return observed, data
 
 
@@ -329,17 +345,25 @@ def read(root):
     return record
 
 
-def compatible(record, obs):
+def differences(record, obs):
+    keys = ('hardware', 'other_bytes', 'alias_schema', 'target_schema', 'health_policy',
+            'runtime_baseline', 'bios_baseline', 'attributes')
+    changed = [k for k in keys if obs.get(k) != record['initial'].get(k)]
     if obs.get('bios_version', '1.91') != record['initial'].get('bios_version', '1.91'):
-        return False
-    return all(obs.get(k) == record['initial'].get(k) for k in
-               ('hardware','other_bytes','alias_schema','target_schema','health_policy','runtime_baseline','bios_baseline','attributes'))
+        changed.append('bios_version')
+    return changed
+
+
+def compatible(record, obs):
+    return not differences(record, obs)
 
 
 def summary(record):
     state = record['state'] if record else 'not prepared'
     history = record['history'] if record else []
     return {'mode': 'experimental physical NumLock trial', 'state': state,
+            'reason': record.get('reason') if record else None,
+            'legacy_observation_recovered': bool(record and 'legacy_quarantine' in record),
             'last_observed': record['last']['value'] if record else None,
             'linux_write_and_persistence_observed': 'calibration restored' in history,
             'write_attempt_recorded': 'write interrupted' in history,
@@ -363,6 +387,10 @@ def save(root, record, state, obs=None):
     return updated
 
 
+def quarantine(root, record, reason):
+    return summary(save(root, {**record, 'reason': reason}, 'quarantined'))
+
+
 def prepare(root, recovery, backend_confirmed):
     require(recovery and backend_confirmed, 'Explicit physical recovery and reviewed backend confirmation required')
     require(read(root) is None, 'Physical trial journal already exists; no automatic replacement')
@@ -381,8 +409,16 @@ def calibrate(root, record, confirmed):
     obs, _ = observation(root)
     require(obs['boot'] != record['last']['boot'], 'Calibration requires a distinct Linux boot')
     if not compatible(record, obs) or obs['value'] != 'Off':
-        return summary(save(root, record, 'quarantined'))
+        return quarantine(root, record, 'Calibration value or reference evidence differs')
     return summary(save(root, record, 'calibrated', obs))
+
+
+def verify_boot(record, obs, wanted):
+    require(obs['boot'] != record['last']['boot'] and obs['boot'] == trial.boot_id(),
+            'Unexpected post-write boot identity')
+    changed = differences(record, obs)
+    require(not changed, 'Post-boot evidence differs: ' + ', '.join(changed))
+    require(obs['value'] == wanted, 'Post-boot NumLock value differs')
 
 
 def observe(root, record):
@@ -390,14 +426,59 @@ def observe(root, record):
     require(state in BOOTS, 'No pending write persistence check')
     if trial.boot_id() == record['last']['boot']:
         return {**summary(record), 'waiting_for_distinct_boot': True}
+    wanted, next_state = BOOTS[state]
+    try:
+        try:
+            obs, _ = observation(root)
+        except HealthPending as exc:
+            # Health can delay observation only after all other evidence matches.
+            verify_boot(record, exc.observed, wanted)
+            return {**summary(record), 'health_pending': True, 'reason': str(exc),
+                    'next_action': 'Resolve health checks and repeat numlock-observe without rebooting.'}
+        verify_boot(record, obs, wanted)
+    except ERRORS as exc:
+        return quarantine(root, record, failure(exc))
+    return summary(save(root, record, next_state, obs))
+
+
+def diagnose(root, record):
+    result = {**summary(record), 'mode': 'read-only NumLock diagnosis'}
     try:
         obs, _ = observation(root)
-        wanted, next_state = BOOTS[state]
-        require(obs['boot'] != record['last']['boot'] and compatible(record, obs)
-                and obs['value'] == wanted, 'Post-boot observation differs')
-    except ERRORS:
-        return summary(save(root, record, 'quarantined'))
-    return summary(save(root, record, next_state, obs))
+    except HealthPending as exc:
+        obs = exc.observed
+        result.update(health_pending=True, diagnostic_error=str(exc))
+    except ERRORS as exc:
+        return {**result, 'diagnostic_error': failure(exc)}
+    phase = record['history'][-2] if record['state'] == 'quarantined' else record['state']
+    expected = BOOTS.get(phase, (None,))[0]
+    if expected is not None:
+        result.update(expected_value=expected, value_matches=obs['value'] == expected)
+    return {**result, 'current_value': obs['value'], 'compatible': compatible(record, obs),
+            'differences': differences(record, obs), 'different_boot': obs['boot'] != record['last']['boot']}
+
+
+def recover(root, record, confirmed):
+    # v0.4.25 lost the reason. Require independent operator review of the
+    # original failure and restrict this exception to the first On readback.
+    require(confirmed and record['state'] == 'quarantined' and set(record) == {'schema', 'state', 'history', 'initial', 'last'}
+            and record['history'] == ['prepared', 'calibrated', 'write interrupted',
+                                      'calibration restoration written', 'quarantined']
+            and record['last'].get('bios_version') == '1.E0',
+            'Only a confirmed legacy 1.E0 first restoration quarantine is eligible')
+    boots = [record[k]['boot'] for k in ('initial', 'last')]
+    require(all(str(uuid.UUID(b)) == b for b in boots) and boots[0] != boots[1],
+            'Invalid legacy boot sequence')
+    require(all(r['state'] == 'restoration observed across boots' for r in trial.list_records(root)),
+            'Review other external trials before recovery')
+    obs, _ = observation(root)
+    verify_boot(record, obs, 'On')
+    require(obs['boot'] not in boots and read(root) == record, 'Stale recovery evidence')
+    revalidate_evidence(root, obs)
+    # Atomically preserve the complete original journal alongside the
+    # reconciled sequence. No transition back to a pending write.
+    reconciled = {**record, 'history': record['history'][:-1], 'legacy_quarantine': record}
+    return summary(save(root, reconciled, 'calibration restored', obs))
 
 
 def invoke_backend(path, proposed, profile):
@@ -426,6 +507,7 @@ def apply(root, record, confirmed, requested_expected, requested_value):
     # Record interruption before the last check and before invoking the
     # external mutator. No automatic retry, even if the write might not run.
     record = save(root, record, 'write interrupted')
+    stage = 'final pre-write check'
     try:
         require(reviewed_backend() == path, 'Backend changed immediately prior to write')
         revalidate_evidence(root, obs)
@@ -434,14 +516,15 @@ def apply(root, record, confirmed, requested_expected, requested_value):
                 'Pre-write variable or boot changed')
         # Exactly one normal-mode HII question, fixed labels, no --include,
         # --access-level, unsafe flag, volatile write or raw file editing.
+        stage = 'backend'
         invoke_backend(path, proposed, profile)
+        stage = 'immediate readback'
         after, raw = observation(root)
         want = before[:4] + bytes([OPTIONS[proposed]]) + before[5:]
         require(raw == want and compatible(record, after) and after['value'] == proposed
                 and after['boot'] == obs['boot'], 'Unexpected readback or immutable protection')
-    except ERRORS + (subprocess.TimeoutExpired,):
-        return {**summary(save(root, record, 'quarantined')),
-                'reason': 'External write or immediate whole-store/protection readback failed; review locally'}
+    except ERRORS + (subprocess.TimeoutExpired,) as exc:
+        return quarantine(root, record, stage + ': ' + failure(exc))
     return summary(save(root, record, next_state, after))
 
 
@@ -468,6 +551,10 @@ def command(root, args):
         if action == 'numlock-status':
             return summary(record)
         require(record is not None, 'Prepare the physical trial first')
+        if action == 'numlock-diagnose':
+            return diagnose(root, record)
+        if action == 'numlock-recover':
+            return recover(root, record, args.confirm_legacy_observation)
         if action == 'numlock-calibrate':
             return calibrate(root, record, args.confirm_bios_change)
         if action == 'numlock-write':
