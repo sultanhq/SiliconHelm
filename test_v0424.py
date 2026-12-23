@@ -106,7 +106,7 @@ class AliasTests(unittest.TestCase):
 def sample(value='On', boot='one', other=b'x'):
     raw = bytes([7,0,0,0,nl.OPTIONS[value]]) + other * (nl.SIZE-1)
     obs = {k:'a'*64 for k in ('alias_schema','target_schema','health_policy','runtime_baseline','bios_baseline','hardware')}
-    obs.update(value=value,boot=boot,attributes=7,other_bytes=hashlib.sha256(raw[:4]+raw[5:]).hexdigest())
+    obs.update(bios_version='1.91',value=value,boot=boot,attributes=7,other_bytes=hashlib.sha256(raw[:4]+raw[5:]).hexdigest())
     return obs, raw
 
 
@@ -117,14 +117,15 @@ class TrialTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.current = sample()
         self.calls = []
-        def do_write(path, value):
+        def do_write(path, value, profile):
+            self.assertIs(profile, nl.LEGACY)
             self.calls.append(value)
             self.assertEqual(nl.read(self.root)['state'], 'write interrupted')
             self.current = sample(value, self.current[0]['boot'])
         for obj, name, side_effect in (
             (nl,'observation',lambda root:self.current),
             (nl,'evidence_identities',lambda root:{k:self.current[0][k] for k in nl.EVIDENCE_KEYS}),
-            (nl,'read_store',lambda:(self.current[1],{})),
+            (nl,'read_store',lambda profile:(self.current[1],{})),
             (nl,'reviewed_backend',lambda:Path('/reviewed/backend')),
             (nl,'invoke_backend',do_write),
             (nl.trial,'boot_id',lambda:self.current[0]['boot']),
@@ -213,7 +214,7 @@ class TrialTests(unittest.TestCase):
     def test_unexpected_whole_store_readback_quarantines(self):
         # Arrange
         self.calibrate()
-        def bad(path,value):
+        def bad(path,value,profile):
             self.current = sample(value,'two',b'y')
         # Act
         with patch.object(nl,'invoke_backend', side_effect=bad):
@@ -327,12 +328,12 @@ class BackendTests(unittest.TestCase):
         # Arrange
         with patch.object(nl.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
             # Act
-            nl.invoke_backend(Path('/reviewed/backend'),'On')
+            nl.invoke_backend(Path('/reviewed/backend'),'On',nl.LEGACY)
             # Assert
             self.assertEqual(run.call_args.args[0], ['/reviewed/backend','hii','set','--question-id',nl.SELECTOR,'--json','On'])
             self.assertEqual(set(run.call_args.kwargs['env']), {'PATH','LC_ALL','HOME'})
             with self.assertRaises(ValueError):
-                nl.invoke_backend(Path('/reviewed/backend'),'Admin')
+                nl.invoke_backend(Path('/reviewed/backend'),'Admin',nl.LEGACY)
             self.assertEqual(run.call_count,1)
 
     def test_wrong_backend_digest_refuses(self):

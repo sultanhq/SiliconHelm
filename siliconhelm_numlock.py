@@ -5,6 +5,7 @@ Independent BIOS-UI calibration precedes the first Linux write. The reviewed
 external backend, not this module, writes EFI data. The private journal is
 durable before invoking it; a failed or interrupted attempt is never replayed.
 """
+from typing import NamedTuple
 import hashlib
 import subprocess
 import re
@@ -23,13 +24,30 @@ import siliconhelm_writeplan as writeplan
 
 FILE = '.numlock-trial.json'
 FORMSET = '7B59104A-C00D-4158-87FF-F04D6396A915'
-TARGET = (FORMSET, 3201)
-ALIAS = (FORMSET, 3324)
-SELECTOR = f'{FORMSET}:3201'
+
+
+class Profile(NamedTuple):
+    target: tuple
+    alias: tuple
+    dependency: int
+    size: int
+    schemas: tuple = ()
+
+    @property
+    def selector(self):
+        return f'{FORMSET}:{self.target[1]}'
+
+
+LEGACY = Profile((FORMSET, 3201), (FORMSET, 3324), 4136, 3245)
+E0 = Profile((FORMSET, 3199), (FORMSET, 3328), 4156, 3237, (
+    'b07a481e6f457a384383e21a29fa71dddb8f01f554d7214119c69d11a1499045',
+    'de51efbef83ec8c9ae8d736eeedc3bc0b77ff410f0f49e667c8ca6b40d8f1151',
+))
+PROFILES = {'1.91': LEGACY, '1.E0': E0}
+TARGET, ALIAS, SELECTOR, SIZE = LEGACY.target, LEGACY.alias, LEGACY.selector, LEGACY.size
 OPTION_NAME = 'Bootup NumLock State'
 EVIDENCE_KEYS = ('bios_baseline', 'runtime_baseline', 'health_policy')
 STORE = ('Setup', 'ec87d643-eba4-4bb5-a1e5-3f3e36b20da9')
-SIZE = 3245
 OPTIONS = {'On': 1, 'Off': 0}
 BACKEND_VERSION = 'uefisettings 0.1.6'
 # Digest observed on Nimbus; this binds the experiment to the reviewed
@@ -58,6 +76,22 @@ STATES = {'prepared', 'calibrated', *WRITES, *BOOTS, 'complete', 'write interrup
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def platform_profile(platform):
+    board = platform.get('board') or {}
+    version = board.get('bios_version')
+    require(platform.get('complete') is True and version in PROFILES,
+            f'Incomplete identity or unsupported NumLock BIOS {version!r}; expected 1.91 or 1.E0')
+    expected = BOARD
+    if version == '1.E0':
+        # No independently supplied build date. Bind it through the complete
+        # baseline and journal fingerprints and pin both measured IFR schemas.
+        expected = dict(BOARD, bios_version=version, bios_date=board.get('bios_date'))
+        require(re.fullmatch(r'[0-9]{2}/[0-9]{2}/[0-9]{4}', board.get('bios_date') or ''),
+                'Missing or unexpected MSI BIOS date')
+    require(board == expected, 'MSI board, vendor or BIOS build differs from NumLock profile')
+    return PROFILES[version]
 
 
 def reviewed_backend():
@@ -95,7 +129,7 @@ def simple_shape(n, alias):
                     for op, length, scoped in children))
 
 
-def alias_evidence(rows, repeated, scan, rescanned):
+def alias_evidence(rows, repeated, scan, rescanned, profile=LEGACY):
     """Exact identities, same complete option map and all known raw overlaps.
 
     The restricted alias is inspected only; it is never a selectable target.
@@ -104,18 +138,18 @@ def alias_evidence(rows, repeated, scan, rescanned):
     require(scan and scan == rescanned, 'Repeated complete native trial scan unavailable or different')
     pairs = fields.unique_pair(rows, repeated)
     result = {}
-    for key in (TARGET, ALIAS):
+    for key in (profile.target, profile.alias):
         require(key in pairs, 'Exact ordinary question or restricted alias missing or ambiguous')
         a, b = pairs[key]
         n = a['direct_native']
         field, _ = fields.layout(n)
         require(field and (field['store'], field['guid']) == STORE
-                and field['store_size'] == SIZE and field['store_type'] == 'buffer'
+                and field['store_size'] == profile.size and field['store_type'] == 'buffer'
                 and field['offset_if_standard'] == 0 and field['width_if_standard'] == 1,
                 'Unexpected NumLock candidate layout')
         require(n.get('kind') == 'OneOf' and n.get('flags') in (0,16)
                 and supported_extensions(n.get('guid_opcode_inventory') or {})
-                and simple_shape(n, key == ALIAS), 'Unsupported NumLock IFR shape or expression')
+                and simple_shape(n, key == profile.alias), 'Unsupported NumLock IFR shape or expression')
         for r in (a,b):
             q = r['question']
             require(q['name'] == OPTION_NAME
@@ -123,7 +157,7 @@ def alias_evidence(rows, repeated, scan, rescanned):
                     and r.get('dependency_option_map') == OPTIONS
                     and n.get('option_values') in ([[0,0],[0,1]], [[0,1],[0,0]]),
                     'NumLock alias option map or flags not fully corroborated')
-        if key == TARGET:
+        if key == profile.target:
             require(not n.get('condition_expressions') and not n.get('conditional_scopes')
                     and all(r.get('evidence_state') == 'selectable candidate'
                             and set(r.get('filtered_options', [])) == set(OPTIONS)
@@ -137,17 +171,17 @@ def alias_evidence(rows, repeated, scan, rescanned):
             conditions = n.get('condition_expressions', [])
             require(len(conditions) == 1 and conditions[0].get('kind') == 'GrayOutIf'
                     and conditions[0].get('status') == 'decoded symbolic expression'
-                    and conditions[0].get('postfix') == [{'op':'EQ_ID_VAL','questions':[4136],'value':1}],
+                    and conditions[0].get('postfix') == [{'op':'EQ_ID_VAL','questions':[profile.dependency],'value':1}],
                     'Restricted alias dependency differs from reviewed form')
         result[key] = (n, field)
-    require(result[TARGET][0]['package'] == result[ALIAS][0]['package'],
+    require(result[profile.target][0]['package'] == result[profile.alias][0]['package'],
             'NumLock aliases are not in the same package')
-    package = result[TARGET][0]['package']
+    package = result[profile.target][0]['package']
     # The raw scan includes even unjoined and non-scalar standard questions.
     # At offset zero, another byte range can overlap only by starting at zero.
     # Extensions in a formset sharing this store must be classified first.
     overlaps = []
-    for key in (TARGET, ALIAS):
+    for key in (profile.target, profile.alias):
         require(sum(ref['id'] == key[1] for group in scan if group['guid'] == key[0]
                     for ref in group['refs']) == 1,
                 'Duplicate raw question identity across HII packages')
@@ -156,27 +190,33 @@ def alias_evidence(rows, repeated, scan, rescanned):
         if not matching:
             continue
         require(len(matching) == 1 and matching[0]['type'] == 'buffer'
-                and matching[0]['size'] == SIZE and supported_extensions(group['extensions']),
+                and matching[0]['size'] == profile.size and supported_extensions(group['extensions']),
                 'Ambiguous Setup store or unsupported extension in sharing formset')
         for ref in group['refs']:
             if ref['store'] is None and ref['store_id'] and ref['offset'] == 0:
                 raise ValueError('Unresolved zero-offset storage reference in sharing formset')
             if ref['store'] and access.store_key(ref['store']) == STORE and ref['offset'] == 0:
                 overlaps.append((group['package'], group['guid'], ref['id']))
-    require(sorted(overlaps) == sorted([(package, *TARGET), (package, *ALIAS)]),
+    require(sorted(overlaps) == sorted([(package, *profile.target), (package, *profile.alias)]),
             'Unexpected, ambiguous or missing Setup offset-zero references')
+    if profile.schemas:
+        # Ordinary fields reports omit the extra trial-only opcode trace.
+        schemas = tuple(snapshots.digest({k: v for k, v in result[key][0].items()
+                                          if k not in ('binary_offset', 'trial_shape')})
+                        for key in (profile.target, profile.alias))
+        require(schemas == profile.schemas, 'NumLock firmware schemas differ from measured BIOS profile')
     # Do not disclose maps for any other settings.
-    return {'value': pairs[TARGET][0]['question']['answer'],
-            'alias_schema': result[ALIAS][1]['field_schema_digest'],
-            'target_schema': result[TARGET][1]['field_schema_digest']}
+    return {'value': pairs[profile.target][0]['question']['answer'],
+            'alias_schema': result[profile.alias][1]['field_schema_digest'],
+            'target_schema': result[profile.target][1]['field_schema_digest']}
 
 
-def read_store():
+def read_store(profile):
     index = access.variable_index(siliconhelm.SYS/'firmware/efi/efivars')
     require(index and len(index.get(STORE, [])) == 1, 'Exact existing Setup variable unavailable')
     path = index[STORE][0]
-    before = fields.read_variable(path, SIZE)
-    require(before == fields.read_variable(path, SIZE), 'Setup changed during repeated reads')
+    before = fields.read_variable(path, profile.size)
+    require(before == fields.read_variable(path, profile.size), 'Setup changed during repeated reads')
     data, meta = before
     require(meta['attribute_mask'] == 7 and meta['nonvolatile'] is True
             and meta['runtime_access'] is True and meta['filesystem_readonly'] is False
@@ -194,7 +234,7 @@ def bios_baseline(root):
     require(pointer is not None and known is not None, 'Operator-confirmed BIOS baseline required')
     # Check the filters as well as entries, even unknown or omitted
     # observations. Never silently exempt a changed target from the baseline.
-    ids = {SELECTOR.casefold(), f'{FORMSET}:3324'.casefold()}
+    ids = {f'{FORMSET}:{key[1]}'.casefold() for p in PROFILES.values() for key in (p.target, p.alias)}
     name = OPTION_NAME.casefold()
     require(not any(f.casefold() in name for f in known['filters'])
             and not any((entry.get('id') or '').casefold() in ids
@@ -221,19 +261,20 @@ def revalidate_evidence(root, observed):
 def observation(root):
     pointer, known = bios_baseline(root)
     platform = snapshots.hardware()
-    require(platform.get('complete') is True and platform.get('board') == BOARD,
-            'Experimental trial is restricted to reviewed MSI board and firmware')
+    profile = platform_profile(platform)
+    require(known['hardware_fingerprint'] == snapshots.digest(platform),
+            'BIOS baseline predates current hardware or firmware; review and recapture baselines')
     boot = trial.boot_id()
     reviewed_backend()
     scan, rescanned = [], []
     rows, _ = config.collect_rows(dependency_metadata=True, trial_scan=scan)
     repeated, _ = config.collect_rows(dependency_metadata=True, trial_scan=rescanned)
-    alias = alias_evidence(rows, repeated, scan, rescanned)
-    data, meta = read_store()
+    alias = alias_evidence(rows, repeated, scan, rescanned, profile)
+    data, meta = read_store(profile)
     require(data[4] == OPTIONS[alias['value']], 'Ordinary backend and candidate byte disagree')
     for source in (rows, repeated):
         comparison = snapshots.diff(known, snapshots.observe(source, known['filters'], platform))
-        require(not comparison['changed'] and comparison['unchanged'] == sum(
+        require(comparison['unchanged'] > 0 and not comparison['changed'] and comparison['unchanged'] == sum(
                     r['comparable'] for r in known['entries']),
                 'Previously comparable BIOS baseline no longer matches')
     policy = health.check(root)
@@ -247,7 +288,7 @@ def observation(root):
     reviewed_backend()
     # Full other-byte fingerprint only in private journal; raw Setup bytes
     # never leave process memory, never become a raw restore file.
-    observed = {**alias, 'hardware': snapshots.digest(platform), 'boot': boot,
+    observed = {**alias, 'bios_version': platform['board']['bios_version'], 'hardware': snapshots.digest(platform), 'boot': boot,
             'health_policy': policy['policy_digest'], 'runtime_baseline': runtime.get('baseline_digest'),
             'bios_baseline': snapshots.digest(pointer),
             'other_bytes': hashlib.sha256(data[:4]+data[5:]).hexdigest(),
@@ -267,7 +308,8 @@ def read(root):
             and record['history'] and record['history'][-1] == record['state'],
             'Malformed physical NumLock journal')
     for obs in (record['initial'], record['last']):
-        require(obs.get('value') in OPTIONS and isinstance(obs.get('boot'), str)
+        require(isinstance(obs.get('bios_version', '1.91'), str)
+                and obs.get('bios_version', '1.91') in PROFILES and obs.get('value') in OPTIONS and isinstance(obs.get('boot'), str)
                 and obs.get('attributes') == 7
                 and all(isinstance(obs.get(k), str) and re.fullmatch(r'[0-9a-f]{64}', obs[k])
                         for k in ('hardware','other_bytes','alias_schema','target_schema',
@@ -288,6 +330,8 @@ def read(root):
 
 
 def compatible(record, obs):
+    if obs.get('bios_version', '1.91') != record['initial'].get('bios_version', '1.91'):
+        return False
     return all(obs.get(k) == record['initial'].get(k) for k in
                ('hardware','other_bytes','alias_schema','target_schema','health_policy','runtime_baseline','bios_baseline','attributes'))
 
@@ -356,10 +400,10 @@ def observe(root, record):
     return summary(save(root, record, next_state, obs))
 
 
-def invoke_backend(path, proposed):
+def invoke_backend(path, proposed, profile):
     require(proposed in OPTIONS, 'Unsupported experimental value')
     # No caller-controlled backend environment, shell or output forwarding.
-    result = subprocess.run([str(path), 'hii', 'set', '--question-id', SELECTOR, '--json', proposed],
+    result = subprocess.run([str(path), 'hii', 'set', '--question-id', profile.selector, '--json', proposed],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, timeout=120, check=False,
                             env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL':'C', 'HOME':'/root'})
@@ -385,11 +429,12 @@ def apply(root, record, confirmed, requested_expected, requested_value):
     try:
         require(reviewed_backend() == path, 'Backend changed immediately prior to write')
         revalidate_evidence(root, obs)
-        require(read_store()[0] == before and trial.boot_id() == obs['boot'],
+        profile = PROFILES[obs['bios_version']]
+        require(read_store(profile)[0] == before and trial.boot_id() == obs['boot'],
                 'Pre-write variable or boot changed')
         # Exactly one normal-mode HII question, fixed labels, no --include,
         # --access-level, unsafe flag, volatile write or raw file editing.
-        invoke_backend(path, proposed)
+        invoke_backend(path, proposed, profile)
         after, raw = observation(root)
         want = before[:4] + bytes([OPTIONS[proposed]]) + before[5:]
         require(raw == want and compatible(record, after) and after['value'] == proposed
@@ -412,6 +457,11 @@ def advisory(root):
 def command(root, args):
     with trial.lock(root):
         action = args.snapshot_action
+        if action == 'numlock-check':
+            obs, _ = observation(root)
+            return {'mode': 'read-only NumLock profile and baseline check',
+                    'bios_version': obs['bios_version'], 'value': obs['value'],
+                    'write_allowed': False}
         if action == 'numlock-prepare':
             return prepare(root, args.confirm_recovery, args.confirm_backend)
         record = read(root)

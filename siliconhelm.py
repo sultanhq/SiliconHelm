@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.24'
+VERSION = '0.4.25'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -234,6 +234,7 @@ def main(argv=None):
     p=a.add_parser('numlock-write', help='Explicitly perform the next experimental NumLock write')
     p.add_argument('--confirm-write',action='store_true'); p.add_argument('--expect',required=True,choices=('On','Off')); p.add_argument('--value',required=True,choices=('On','Off'))
     a.add_parser('numlock-observe', help='Verify the last experimental write after a distinct boot')
+    a.add_parser('numlock-check', help='Check current NumLock profile and baselines without preparing a trial')
     a.add_parser('numlock-status', help='Read experimental NumLock journal without writing firmware')
     for trial_action in ('trial-observe','trial-status','trial-quarantine'):
         p=a.add_parser(trial_action); p.add_argument('label')
