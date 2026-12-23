@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.24 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.25 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -905,3 +905,39 @@ experiment. No general recovery guarantee, automatic baseline promotion
 or automatic restore is provided. Automated tests mock the physical
 writer; the existing OVMF lab verifies the separate disposable transaction,
 not this MSI-specific hardware path.
+
+## v0.4.25 — Nimbus NumLock firmware profiles
+
+The experimental procedure above now selects the ordinary question, restricted
+alias, SystemAccess dependency and Setup payload size together.
+
+| MSI H410M-A PRO BIOS | Ordinary | Alias | Dependency | Setup bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 1.91 | 3201 | 3324 | 4136 | 3245 |
+| 1.E0 | 3199 | 3328 | 4156 | 3237 |
+
+The 1.E0 profile requires both measured field schema digests. Its build date
+was unavailable in the original report, so the complete machine baseline
+and trial fingerprints bind the reported date. The original 1.91 date check
+remains exact. Journals without a version belong to 1.91 only. No profile
+override, migration or automatic baseline replacement is provided.
+
+After an upgrade, check the existing evidence first. These commands do not
+write firmware or start a trial.
+
+~~~sh
+sudo siliconhelm bios snapshot numlock-status
+sudo siliconhelm bios snapshot drift
+sudo siliconhelm bios snapshot runtime-drift
+sudo siliconhelm bios snapshot health-check
+sudo siliconhelm bios snapshot numlock-check
+~~~
+
+If hardware or firmware changed, review the new settings and health before
+independently recapturing and confirming both baselines as described above.
+Exclude NumLock from the BIOS scope. Preserve any existing trial journal
+for review. Stop if a profile, baseline, backend or scan check fails.
+A successful check verifies observations only. Independent physical On to
+Off calibration, explicit recovery confirmation and all review and lab
+requirements still apply. Physical 1.E0 writes and persistence remain
+unverified. This adds no DRAM or power setting writes.
