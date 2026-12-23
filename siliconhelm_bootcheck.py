@@ -3,6 +3,7 @@
 import fcntl
 import os
 import uuid
+import time
 
 import siliconhelm
 import siliconhelm_snapshot as snapshots
@@ -48,7 +49,17 @@ def check(root):
     # Directory flock prevents overlapping manual/service checks. No extra lockfile.
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Only defer a busy directory lock. Never swallow errors from the
+        # actual inventory, report publication or other service operations.
+        for attempt in range(31):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt == 30:
+                    return {'status': 'check skipped: recovery lock busy', 'severity': 'warning',
+                            'health_verified': False, 'write_allowed': False, 'restore_supported': False}
+                time.sleep(1)
         result = {'schema': 1, 'boot_id': boot_id(), 'checked_utc': snapshots.now(),
                   'status': 'check running or interrupted', 'severity': 'warning',
                   'baseline_digest': None, 'comparison': None,

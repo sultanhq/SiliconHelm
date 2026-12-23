@@ -4,7 +4,7 @@
 
 SiliconHelm is a Linux terminal interface for hardware monitoring and UEFI firmware inspection, designed for headless servers, homelabs and desktop systems.
 
-**Version 0.4.25 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
+**Version 0.4.26 — development preview.** Independent of motherboard vendors; no proprietary utilities are included. Hardware support depends on the firmware, Linux kernel and installed drivers. Python 3.9+ and curses; no third-party Python packages.
 
 ## Install
 
@@ -916,7 +916,7 @@ alias, SystemAccess dependency and Setup payload size together.
 | 1.91 | 3201 | 3324 | 4136 | 3245 |
 | 1.E0 | 3199 | 3328 | 4156 | 3237 |
 
-The 1.E0 profile requires both measured field schema digests. Its build date
+The 1.E0 profile requires both measured field schema digests. In v0.4.25 its build date
 was unavailable in the original report, so the complete machine baseline
 and trial fingerprints bind the reported date. The original 1.91 date check
 remains exact. Journals without a version belong to 1.91 only. No profile
@@ -941,3 +941,47 @@ A successful check verifies observations only. Independent physical On to
 Off calibration, explicit recovery confirmation and all review and lab
 requirements still apply. Physical 1.E0 writes and persistence remain
 unverified. This adds no DRAM or power setting writes.
+
+## v0.4.26 — Boot checks and NumLock observation recovery
+
+The Nimbus MSI 1.E0 profile now requires the measured 04/22/2026 DMI date.
+The timer and manual trial share a directory lock. A boot check retries
+contention for up to 30 seconds, then emits a warning and skips the run
+without replacing the previous report or marking the system degraded.
+A skipped check provides no new health evidence. Run the service again
+after the trial command finishes. Other lock and I/O failures still fail.
+
+After a write, numlock-observe can now report health_pending (exit 2).
+Resolve the indicated health checks and repeat only the observation on
+the same boot. The journal remains pending only if the value, boot,
+configuration, runtime and firmware evidence match. A failed immediate
+write verification or a post-boot mismatch still quarantines the trial.
+New quarantines retain a reason. External error text is withheld.
+
+### Reviewing a v0.4.25 first restoration quarantine
+
+Run this read-only command first. Compare current_value with expected_value
+separately from compatible, which checks the surrounding evidence.
+
+~~~sh
+sudo siliconhelm bios snapshot numlock-diagnose
+~~~
+
+The old journal did not record why it quarantined. Only proceed after
+independently checking the service log for the transient failure and
+confirming no intervening firmware edits, retries or hardware changes.
+Require an On readback, a distinct boot, compatible evidence and no
+diagnostic error. If the cause is uncertain, leave the trial quarantined.
+
+~~~sh
+sudo siliconhelm bios snapshot numlock-recover --confirm-legacy-observation
+sudo siliconhelm bios snapshot numlock-status
+~~~
+
+Recovery repeats the checks under lock and atomically saves the original
+journal inside the updated record. It records a fresh observation of the
+first restoration on 1.E0 only. It cannot reconstruct the failed check.
+It never calls the firmware writer, retries a write, changes a baseline
+or reboots. Interrupted writes, later phases and new quarantines are
+ineligible. On refusal preserve the journal and investigate locally.
+The optional Linux-only cycle remains a separate explicit experiment.

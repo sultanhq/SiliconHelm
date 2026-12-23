@@ -27,7 +27,7 @@ def fixture():
 class Profiles(unittest.TestCase):
     def test_strict_platform(self):
         # Arrange - both known versions and several unsupported combinations.
-        board = dict(nl.BOARD, bios_version='1.E0', bios_date='01/01/2025')
+        board = dict(nl.BOARD, bios_version='1.E0', bios_date='04/22/2026')
         # Act - resolve from full hardware identity.
         select = lambda b: nl.platform_profile({'complete': True, 'board': b})
         # Assert - no nearest-version fallback.

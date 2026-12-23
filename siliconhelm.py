@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '0.4.25'
+VERSION = '0.4.26'
 SYS = Path('/sys')
 PROC = Path('/proc')
 
@@ -234,6 +234,9 @@ def main(argv=None):
     p=a.add_parser('numlock-write', help='Explicitly perform the next experimental NumLock write')
     p.add_argument('--confirm-write',action='store_true'); p.add_argument('--expect',required=True,choices=('On','Off')); p.add_argument('--value',required=True,choices=('On','Off'))
     a.add_parser('numlock-observe', help='Verify the last experimental write after a distinct boot')
+    a.add_parser('numlock-diagnose', help='Compare live observations to the trial without changing it')
+    p=a.add_parser('numlock-recover', help='Reconcile a legacy first restoration observation without writing firmware')
+    p.add_argument('--confirm-legacy-observation', action='store_true', required=True)
     a.add_parser('numlock-check', help='Check current NumLock profile and baselines without preparing a trial')
     a.add_parser('numlock-status', help='Read experimental NumLock journal without writing firmware')
     for trial_action in ('trial-observe','trial-status','trial-quarantine'):
@@ -283,6 +286,8 @@ def main(argv=None):
                 print(('<4>' if result['severity'] == 'warning' else '<5>') + json.dumps(result))
             else:
                 show(result)
+            if result.get('health_pending') or result.get('diagnostic_error'):
+                return 2
             if (args.snapshot_action in ('numlock-calibrate','numlock-write','numlock-observe')
                     and result.get('state') in ('quarantined','write interrupted')):
                 return 2
